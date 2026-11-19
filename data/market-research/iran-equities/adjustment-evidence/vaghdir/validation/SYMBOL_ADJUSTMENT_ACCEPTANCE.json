@@ -4,8 +4,8 @@
   "generated_at": "2026-11-19T09:51:45.900735+00:00",
   "engine_version": "1.0",
   "manifest_hash": "2691d7524175b40bfdb7394bff664fb07c2e967f067d50f53369f0e14c61b5d5",
-  "status": "PROVISIONAL_VERIFIED",
-  "status_reason": "Verified vs TSE Client adjustInfo (F7): median 6.60%, p95 63.65%, max 64.94%",
+  "status": "PROVISIONAL",
+  "status_reason": "B3 attempted but FAILED tolerance: median/p95 errors above 1%/5% threshold. Needs investigation.",
   "counts": {
     "price_adjust_records": 25,
     "forward_events": 24,
@@ -22,7 +22,8 @@
   ],
   "quarantined_ranges": [],
   "blockers": [
-    "CODAL re-verification unavailable"
+    "CODAL re-verification unavailable",
+    "B3 comparison failed: median 6.6%, p95 63.65%"
   ],
   "next_steps": [
     "Compare adjusted_close with TSETMC official chart",
@@ -47,6 +48,7 @@
       "median_err_pct": 6.6,
       "p95_err_pct": 63.65,
       "max_err_pct": 64.94
-    }
+    },
+    "verdict": "FAILED"
   }
 }
