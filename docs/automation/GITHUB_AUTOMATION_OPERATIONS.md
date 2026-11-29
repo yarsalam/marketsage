@@ -34,7 +34,7 @@ The current exact PR #88 head has both push-triggered and pull-request-triggered
 The replacement MarketSage CI workflow is intentionally limited to Goal 1 infrastructure contract tests.
 
 - Events: push to main/infra/ci branches and pull requests targeting main.
-- Runner: GitHub-hosted ubuntu-latest.
+- Runner: GitHub-hosted ubuntu-slim (Linux 1-core x64); this Python-only contract suite does not require Docker or services. See [GitHub-hosted runner specifications](https://docs.github.com/en/actions/reference/runners/github-hosted-runners).
 - Permissions: contents: read only.
 - Concurrency: one group per PR/ref; a newer commit cancels the superseded run.
 - Timeout: 10 minutes.
@@ -46,7 +46,7 @@ The replacement MarketSage CI workflow is intentionally limited to Goal 1 infras
 The separate Goal 1 Watchdog workflow:
 
 - Runs at minutes 7 and 37 of each hour from the default branch and after completion of the infrastructure CI workflow. The offset avoids the top-of-hour high-load window documented in [GitHub schedule event behavior](https://docs.github.com/en/actions/reference/workflows-and-actions/events-that-trigger-workflows#schedule).
-- Uses GitHub-hosted ubuntu-latest, with a 3-minute timeout.
+- Uses GitHub-hosted ubuntu-slim (Linux 1-core x64), with a 3-minute timeout.
 - Uses actions: read and contents: read only.
 - Checks only main, infra, and ci branches; fork-originated completion events are rejected, and fork-originated runs are excluded again when evaluating API history.
 - Reads at most five pages of workflow history (100 runs per page) created within the last 24 hours, retries each read-only GitHub API page at most three times with bounded request timeouts and short backoff, and marks truncated history as degraded instead of silently trusting a partial result. This rolling filter prevents old repository history from permanently exhausting the five-page safety limit.
@@ -81,9 +81,9 @@ ChatGPT's scheduled audit reports the latest main commit, open PRs, mergeability
 
 The repository is currently public. Standard GitHub-hosted runners for public repositories are generally free, but this must not be generalized to a future private repository or non-standard runner.
 
-The 30-minute schedule creates at most 48 scheduled watchdog runs per day. At the 3-minute hard timeout, the schedule-only theoretical ceiling is 144 runner-minutes per day, or 4,320 runner-minutes in a 30-day month ($25.92 at the standard Linux x64 rate of $0.006/minute). GitHub rounds each job's partial minute up to a whole billable minute, so if every scheduled job completes in under one minute, the 48 daily runs still represent about 1,440 runner-minutes per 30-day month ($8.64). These are schedule-only estimates; additional `workflow_run`-triggered watchdog executions and event-driven CI are excluded. The 3-minute timeout is a per-run bound, not a monthly spending cap.
+The 30-minute schedule creates at most 48 scheduled watchdog runs per day. At the 3-minute hard timeout, the schedule-only theoretical ceiling is 144 runner-minutes per day, or 4,320 runner-minutes in a 30-day month ($8.64 at the [Linux 1-core x64 rate of $0.002/minute](https://docs.github.com/en/billing/reference/actions-runner-pricing)). GitHub rounds each job's partial minute up to a whole billable minute, so if every scheduled job completes in under one minute, the 48 daily runs still represent about 1,440 runner-minutes per 30-day month ($2.88). These are schedule-only estimates; additional `workflow_run`-triggered watchdog executions and event-driven CI are excluded. The 3-minute timeout is a per-run bound, not a monthly spending cap.
 
-GitHub currently reports this repository as public, where standard GitHub-hosted runners are free. If the repository is private on GitHub Free, the included Actions compute is $12 per month (about 2,000 standard Linux x64 minutes at $0.006/minute). At one billable minute per scheduled run, the schedule alone would use about $8.64 of that allowance and leave roughly 560 equivalent minutes for CI and `workflow_run` executions. If every scheduled run reached its 3-minute timeout, the schedule alone would exceed the included amount by about $13.92. Usage beyond the included amount is blocked when no valid payment method is configured; with a payment method, overage may be billed unless a budget stops it. The account plan, payment method, remaining quota, spending cap, and billing are not visible through this connection. Do not increase budgets or provision paid infrastructure. Re-check the plan and budget before relying on this cadence after any visibility change.
+GitHub currently reports this repository as public, where standard GitHub-hosted runners are free. If the repository is private on GitHub Free, the included Actions compute is $12 per month. At the ubuntu-slim Linux 1-core x64 rate of $0.002/minute, that is equivalent to about 6,000 billable minutes. At one billable minute per scheduled run, the schedule alone would use about $2.88 and leave roughly $9.12 of included compute. If every scheduled run reached its 3-minute timeout, the schedule alone would use about $8.64 and leave roughly $3.36. These estimates exclude `workflow_run`-triggered watchdog executions and event-driven CI, so they do not guarantee the total remains within the allowance. Usage beyond the included amount is blocked when no valid payment method is configured; with a payment method, overage may be billed unless a budget stops it. The account plan, payment method, remaining quota, spending cap, and billing are not visible through this connection. Do not increase budgets or provision paid infrastructure. Re-check the plan and budget before relying on this cadence after any visibility change.
 
 ## Security and release boundary
 

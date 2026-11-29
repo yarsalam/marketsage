@@ -16,7 +16,7 @@ concurrency:
 jobs:
   ci-infra-tests:
     name: Goal 1 infrastructure contract tests
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-slim
     timeout-minutes: 10
     permissions:
       contents: read

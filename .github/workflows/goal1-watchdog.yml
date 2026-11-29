@@ -27,7 +27,7 @@ jobs:
           startsWith(github.event.workflow_run.head_branch, 'ci/')
         )
       )
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-slim
     timeout-minutes: 3
     permissions:
       actions: read
