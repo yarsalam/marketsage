@@ -2,16 +2,16 @@
 
 This document defines the infrastructure-only automation boundary. It does not authorize automatic merges, releases, deployments, product development, market-data acquisition, investment scoring/ranking, probability calibration, backtests, broker access, trading, or capital allocation.
 
-## Verified repository state — 2026-11-28
+## Verified repository state — 2026-11-29
 
 - GitHub reports the repository visibility as **public**, although the current owner instruction describes it as private. No visibility change was made. Treat all committed content, issues, PRs, and workflow summaries as public until the owner explicitly resolves this mismatch.
 - The latest observed main commit is dated 2026-11-26. The previous report that main had not changed since 2026-11-07 was stale.
 - PR #85 is **closed and unmerged**. Its proposed automation is not active on main. Do not treat its earlier successful checks as current infrastructure evidence.
 - PR #6 is **closed and unmerged**. It was not changed or merged.
-- The currently open PRs, verified 2026-11-27, are #88 (this Goal 1 infrastructure PR; open, ready for review, mergeable, with no submitted reviews), #87 (Draft, mergeable), #86 (Draft, mergeable), and #81 (Draft, not mergeable). PRs #87, #86, and #81 are outside the current execution scope and must not be advanced while Goal 1 is active.
+- The currently open PRs, verified 2026-11-29, are #88 (this Goal 1 infrastructure PR; open, ready for review, mergeable, with no submitted reviews), #87 (Draft, mergeable), #86 (Draft, mergeable), and #81 (Draft, not mergeable). PRs #87, #86, and #81 are outside the current execution scope and must not be advanced while Goal 1 is active.
 - The active main ruleset exposes only branch-deletion and non-fast-forward protections, with no bypass actors. The classic branch-protection endpoint is not readable through the current GitHub connection. Required approvals and required status checks therefore remain unverified.
-- Recent Actions history was inspected across the visible run pages. The latest three main-branch runs were: a successful scheduled run on 2026-11-27, a successful main push, and an older cancelled main push. No main-branch failure appeared in that visible history.
-- The latest main scheduled run on 2026-11-27 completed successfully but executed the legacy analysis/research-backtest job, backend/frontend/admin build-and-test jobs, and production-image build. This is direct evidence that the prohibited legacy path remains active; it is not Goal 1 health evidence.
+- Recent Actions history was inspected on 2026-11-29. The latest four main-branch runs were: successful scheduled runs on 2026-11-28 and 2026-11-27, a successful main push on 2026-11-26, and an older cancelled main push on 2026-11-26. No main-branch failure appeared in that visible history.
+- The latest main scheduled run on 2026-11-28 completed successfully. Its jobs show successful analysis/research-backtest, backend/frontend/admin build-and-test, CI helper test, and production-image build; the direct-main-update detector and failure notice were skipped. This is direct evidence that the prohibited legacy path remains active; it is not Goal 1 health evidence.
 - No Goal 1 Watchdog scheduled run is present on main because the replacement Watchdog workflow exists only in PR #88.
 - Workflow YAML was inspected. No repository secret values were read. The current connection does not expose runner inventory or account billing/quota details.
 
@@ -19,7 +19,7 @@ This document defines the infrastructure-only automation boundary. It does not a
 
 The current `main` version of `.github/workflows/ci.yml` still defines a daily scheduled trigger (`17 3 * * *`) and `workflow_dispatch`. It also contains an analysis test job that runs the analysis-engine test suite, application/backend/frontend/admin build jobs, and a production-image build job. The exact current file was inspected on 2026-11-28.
 
-PR #88 replaces that workflow on its branch; it is now open and ready for review, but remains unmerged. Therefore the Goal 1-only freeze is **not active on main**. The existing mainline schedule/manual trigger and its analysis/production jobs remain configured until an owner-reviewed change reaches main. Do not dispatch the existing workflow manually. The 2026-11-27 scheduled run proves that the legacy analysis/backtest and production-image jobs have executed recently; no new legacy run was dispatched during this audit.
+PR #88 replaces that workflow on its branch; it is now open and ready for review, but remains unmerged. Therefore the Goal 1-only freeze is **not active on main**. The existing mainline schedule/manual trigger and its analysis/production jobs remain configured until an owner-reviewed change reaches main. Do not dispatch the existing workflow manually. The 2026-11-28 scheduled run proves that the legacy analysis/backtest and production-image jobs have executed recently; no new legacy run was dispatched during this audit.
 
 The three local TSETMC workflows were separately inspected on main: each is manual-only (`workflow_dispatch`) and targets the dedicated self-hosted runner labels. They were not dispatched.
 
