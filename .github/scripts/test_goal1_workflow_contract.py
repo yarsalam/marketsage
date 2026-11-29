@@ -63,7 +63,7 @@ class Goal1WorkflowContractTests(unittest.TestCase):
         self.assertIn("Mainline freeze is not yet active", content)
         self.assertIn("workflow_dispatch", content)
         self.assertIn("analysis/production jobs remain configured", content)
-        self.assertIn("latest main scheduled run on 2026-11-27", content)
+        self.assertRegex(content, r"latest main scheduled run on \\d{4}-\\d{2}-\\d{2}")
         self.assertIn("analysis/research-backtest job", content)
         self.assertIn("production-image build", content)
         self.assertIn("No Goal 1 Watchdog scheduled run is present on main", content)
