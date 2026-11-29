@@ -45,7 +45,7 @@ The replacement MarketSage CI workflow is intentionally limited to Goal 1 infras
 
 The separate Goal 1 Watchdog workflow:
 
-- Runs every 30 minutes from the default branch and after completion of the infrastructure CI workflow.
+- Runs at minutes 7 and 37 of each hour from the default branch and after completion of the infrastructure CI workflow. The offset avoids the top-of-hour high-load window documented in [GitHub schedule event behavior](https://docs.github.com/en/actions/reference/workflows-and-actions/events-that-trigger-workflows#schedule).
 - Uses GitHub-hosted ubuntu-latest, with a 3-minute timeout.
 - Uses actions: read and contents: read only.
 - Checks only main, infra, and ci branches; fork-originated completion events are rejected, and fork-originated runs are excluded again when evaluating API history.

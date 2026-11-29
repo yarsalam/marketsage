@@ -2,7 +2,7 @@ name: MarketSage Goal 1 Watchdog
 
 on:
   schedule:
-    - cron: "*/30 * * * *"
+    - cron: "7,37 * * * *"
   workflow_run:
     workflows: ["MarketSage CI"]
     types: [completed]

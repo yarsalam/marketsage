@@ -39,7 +39,7 @@ class Goal1WorkflowContractTests(unittest.TestCase):
 
     def test_watchdog_is_scheduled_and_read_only(self) -> None:
         content = (WORKFLOWS / "goal1-watchdog.yml").read_text(encoding="utf-8")
-        self.assertIn('cron: "*/30 * * * *"', content)
+        self.assertIn('cron: "7,37 * * * *"', content)
         self.assertIn("workflow_run:", content)
         self.assertIn('workflows: ["MarketSage CI"]', content)
         self.assertIn("types: [completed]", content)
