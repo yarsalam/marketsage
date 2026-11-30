@@ -176,14 +176,20 @@ class WatchdogEvaluationTests(unittest.TestCase):
         self.assertEqual(metrics["heartbeat_state"], "stale")
 
     def test_queued_run_over_limit_is_detected(self) -> None:
-        metrics = evaluate_runs(
-            [
-                make_run(status="queued", conclusion=None, created_minutes_ago=20)
-            ],
-            now=NOW,
-        )
-        self.assertEqual(metrics["stale_queued"], 1)
-        self.assertEqual(metrics["status"], "DEGRADED")
+        for queued_status in ("queued", "requested", "waiting", "pending"):
+            with self.subTest(status=queued_status):
+                metrics = evaluate_runs(
+                    [
+                        make_run(
+                            status=queued_status,
+                            conclusion=None,
+                            created_minutes_ago=20,
+                        )
+                    ],
+                    now=NOW,
+                )
+                self.assertEqual(metrics["stale_queued"], 1)
+                self.assertEqual(metrics["status"], "DEGRADED")
 
     def test_long_running_job_is_detected(self) -> None:
         metrics = evaluate_runs(
