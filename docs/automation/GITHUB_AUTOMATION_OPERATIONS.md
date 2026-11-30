@@ -25,7 +25,7 @@ The three local TSETMC workflows were separately inspected on main: each is manu
 
 ### Current exact-head evidence boundary
 
-The current exact PR #88 head has both push-triggered and pull-request-triggered runs, and both completed successfully. Each run executed one infrastructure contract-test job: 22 watchdog unit tests and 4 workflow contract tests passed; neither run uploaded artifacts. Two earlier exact-head iterations failed on test assertions while the watchdog recovery and billing documentation were being corrected; the current exact head is green on both events. No PR reviews have been submitted.
+The current exact PR #88 head has a successful pull-request-triggered run. It executed one infrastructure contract-test job: 22 watchdog unit tests and 4 workflow contract tests passed; no artifact was uploaded. The GitHub workflow-run listing available to this audit returns PR-triggered runs only, so push-triggered completion for this same head is not independently confirmed in this pass. Earlier exact-head iterations failed on test assertions while watchdog recovery and billing documentation were being corrected. No PR reviews have been submitted.
 
 ## Proposed cloud-native execution model in this branch
 
