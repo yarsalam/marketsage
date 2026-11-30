@@ -20,6 +20,7 @@ MAX_RUN_PAGES = 5
 PAGE_SIZE = 100
 RECENT_FAILURE_WINDOW = timedelta(hours=24)
 QUEUED_LIMIT = timedelta(minutes=15)
+QUEUED_STATUSES = {"queued", "requested", "waiting", "pending"}
 RUNNING_LIMIT = timedelta(minutes=30)
 HEARTBEAT_LIMIT = timedelta(minutes=75)
 WATCHED_WORKFLOWS = {"MarketSage CI", "MarketSage Goal 1 Watchdog"}
@@ -102,7 +103,7 @@ def evaluate_runs(
     for run in relevant:
         status = run.get("status")
         created = parse_timestamp(run.get("created_at"))
-        if status == "queued":
+        if status in QUEUED_STATUSES:
             age = _age(current, created)
             if age is not None and age > QUEUED_LIMIT:
                 stale_queued += 1
@@ -248,7 +249,7 @@ def build_summary(metrics: dict[str, Any]) -> str:
         "",
         f"- Relevant workflow runs inspected: {metrics['inspected_runs']}",
         f"- Unrecovered latest failed or timed-out workflow results (24h): {metrics['recent_failures']}",
-        f"- Queued runs older than 15 minutes: {metrics['stale_queued']}",
+        f"- Queued/requested/waiting/pending runs older than 15 minutes: {metrics['stale_queued']}",
         f"- Running jobs older than 30 minutes: {metrics['stale_running']}",
         f"- Cancelled or superseded runs (24h; not counted as failures): {metrics['recent_cancelled']}",
         f"- Scheduled heartbeat: {heartbeat}",
