@@ -89,6 +89,11 @@ class Goal1WorkflowContractTests(unittest.TestCase):
         self.assertIn("created within the last 24 hours", content)
         self.assertIn("same workflow and branch", content)
         self.assertIn("A missing successful scheduled heartbeat is a degraded state", content)
+        self.assertIn("Scheduled audit refresh — 2026-12-02", content)
+        self.assertIn("2026-12-02 00:35 Asia/Tehran", content)
+        self.assertIn("latest visible main-branch scheduled run", content)
+        self.assertIn("legacy analysis/research-backtest", content)
+        self.assertIn("production-image", content)
 
     def test_external_actions_are_pinned_to_full_commit_shas(self) -> None:
         for path in (WORKFLOWS / "ci.yml", WORKFLOWS / "goal1-watchdog.yml"):
