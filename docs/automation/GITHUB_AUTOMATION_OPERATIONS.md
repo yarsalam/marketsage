@@ -111,3 +111,14 @@ GitHub currently reports this repository as public, where standard GitHub-hosted
 - [ ] An independent external heartbeat is evaluated if detection must continue when GitHub Actions itself is unavailable.
 
 Do not declare Goal 1 ready until the practical evidence above is complete. Goal 2 remains blocked.
+
+### Scheduled audit refresh — 2026-12-02
+
+- The latest visible main-branch scheduled run was created at 2026-12-01 21:05 UTC (2026-12-02 00:35 Asia/Tehran) and completed successfully. Its executed jobs included the legacy analysis/research-backtest test job, backend/frontend/admin build-and-test jobs, CI helper tests, and production-image validation/build. All executed jobs succeeded; the direct-main-update detector and failure notice were skipped. The run had no uploaded artifacts.
+- This is new direct evidence that the prohibited legacy analysis/research-backtest and production-image jobs remain active on main. A successful result does not satisfy Goal 1 and does not authorize those operations. No workflow was dispatched by this audit.
+- Main remains on the 2026-11-26 dependency-update commit. The Goal 1 replacement CI and Watchdog still exist only in PR #88; no Goal 1 Watchdog scheduled run is present on main.
+- PR #88 remains open, ready for review, mergeable, and without submitted reviews. Its latest exact head still has successful push-triggered and pull-request-triggered infrastructure CI from 2026-11-30; the global Actions history confirms both event types. The infrastructure run contains one contract-test job, and the Watchdog runbook/test coverage remains 22 unit tests plus 4 workflow-contract tests. No artifacts were uploaded by those runs.
+- PRs #87, #86, and #81 remain open and unchanged; PR #6 remains closed and unmerged. No PR was merged or deployed.
+- GitHub reports repository visibility as public. The active main ruleset still exposes only deletion and non-fast-forward protections, with no bypass actors; required reviews/checks remain unverified through the current connection. Runner inventory, billing plan, quota, payment method, and spending limits remain unavailable. No secrets were read.
+
+Goal 1 remains unaccepted. The mainline freeze is not active until the owner reviews and merges the replacement workflow. Do not advance Goal 2.
