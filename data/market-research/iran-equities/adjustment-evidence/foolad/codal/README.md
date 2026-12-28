@@ -15,3 +15,14 @@ The two-page meeting-minutes attachment and one-page registration-certificate at
 ## Review boundary
 
 The JSON record is a research reconciliation, not an Event Ledger approval. Its link status is `STRONG_CORROBORATION_REQUIRES_EXPLICIT_REVIEW`; reviewer decision remains `PENDING`. Do not promote the Event Ledger row, alter V4 factor policy, mark a series accepted, or grant production approval from this record alone.
+
+## V7 review bundle
+
+The instrument-level review package is stored at
+`../v7-review-bundle.json`. It links the retained CODAL source hashes,
+TSETMC share-change snapshot and the existing Event Ledger event. Its five
+V7 decisions are deliberately `INSUFFICIENT_EVIDENCE`; this package is
+parseable and review-ready, but the EvidenceGate must reject it until a named
+human reviewer completes the outstanding visual, event-link, date-mapping and
+volume-factor checks. The bundle does not approve or promote the Event Ledger
+event and does not authorize an adjusted series.
