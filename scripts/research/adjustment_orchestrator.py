@@ -472,8 +472,15 @@ def run(config_path: Path, run_id: str | None = None, resume: bool = False,
         approval = latest_approval(approval_path)
         codal_unapproved = approval.get("codal_snapshot_sha256") != codal_hash
         approved_ids = approval.get("identity_sha256", {})
-        identity_unapproved = any(approved_ids.get(slug) != value
-                                  for slug, value in identity_hashes.items())
+        identity_unapproved_slugs = {
+            slug for slug, value in identity_hashes.items()
+            if approved_ids.get(slug) != value
+        }
+        for slug in identity_unapproved_slugs:
+            symbol_states[slug] = {
+                "state": "BLOCKED_IDENTITY_REVIEW_REQUIRED",
+                "error": "Instrument identity has no matching owner approval for this exact fingerprint.",
+            }
 
         codal_changed = any(source_changes["codal"].values())
         tsetmc_changed = any(any(source_changes[key].values())
@@ -483,7 +490,7 @@ def run(config_path: Path, run_id: str | None = None, resume: bool = False,
         pending = bool(previous.get("change_plan", {}).get("recalculation_required")
                        and not previous.get("adjustment_completed", False))
         recalculate = codal_changed or tsetmc_changed or input_changed or identity_changed or pending
-        blocked = codal_unapproved or identity_unapproved
+        blocked = codal_unapproved
 
         plan = {
             "codal_changed": codal_changed, "tsetmc_changed": tsetmc_changed,
@@ -492,11 +499,15 @@ def run(config_path: Path, run_id: str | None = None, resume: bool = False,
             "adjustment_input_changes": input_changes, "identity_changes": identity_changes,
             "recalculation_required": recalculate, "previous_recalculation_pending": pending,
             "human_review_required": codal_changed or identity_changed or blocked,
-            "review_acknowledged": not blocked, "recalculation_blocked_by_review": blocked,
+            "review_acknowledged": not blocked,
+            "recalculation_blocked_by_review": blocked,
+            "identity_review_blocked_symbols": sorted(identity_unapproved_slugs),
+            "symbol_states": symbol_states,
         }
         manifest.update({"source_fingerprints": sources, "source_directories": source_dirs,
                          "adjustment_input_fingerprints": adjustment_inputs,
                          "identity_fingerprints": identity_hashes,
+                         "symbol_states": symbol_states,
                          "review_approval_file": str(approval_path), "change_plan": plan})
 
         if blocked:
