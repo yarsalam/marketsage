@@ -5,8 +5,9 @@ from pathlib import Path
 
 import pytest
 
+from scripts.research import adjustment_orchestrator as orchestrator
 from scripts.research.adjustment_orchestrator import (
-    PipelineError, compare_records, file_diff, fingerprint, previous_run,
+    PipelineError, compare_records, file_diff, fingerprint, previous_run, run_stage,
 )
 
 
@@ -87,3 +88,72 @@ def test_previous_run_keeps_blocked_recalculation_pending(tmp_path):
         "adjustment_completed": False
     }))
     assert previous_run(runs, "20261126")["run_id"] == "20261125"
+
+
+
+def _run_stage_once(tmp_path, monkeypatch, *, argv=None, create_output=True):
+    root = tmp_path / "repo"
+    root.mkdir()
+    output = root / "capture"
+    manifest_path = tmp_path / "run_manifest.json"
+    history = tmp_path / "history.jsonl"
+    manifest = {"run_id": "test-run", "stages": {}}
+    command = argv or ["collector", "--symbol", "فولاد"]
+
+    def fake_execute(_argv, _cwd, _timeout, _dry=False):
+        if create_output:
+            output.mkdir(parents=True, exist_ok=True)
+            (output / "payload.json").write_text('{"rows":[1]}', encoding="utf-8")
+        return {"status": "SUCCEEDED", "exit_code": 0, "argv": _argv}
+
+    monkeypatch.setattr(orchestrator, "execute", fake_execute)
+    run_stage(manifest, "capture", command, output, root, manifest_path, history,
+              60, True, False, False)
+    return manifest, command, output, root, manifest_path, history
+
+
+def test_successful_stage_records_command_and_output_fingerprints(tmp_path, monkeypatch):
+    manifest, command, output, root, manifest_path, history = _run_stage_once(
+        tmp_path, monkeypatch
+    )
+    stage = manifest["stages"]["capture"]
+    assert stage["status"] == "SUCCEEDED"
+    assert stage["command_sha256"] == orchestrator.command_fingerprint(command)
+    assert stage["output_fingerprint"] == fingerprint(output)["sha256"]
+
+
+def test_resume_rejects_output_mutated_after_success(tmp_path, monkeypatch):
+    manifest, command, output, root, manifest_path, history = _run_stage_once(
+        tmp_path, monkeypatch
+    )
+    (output / "payload.json").write_text('{"rows":[2]}', encoding="utf-8")
+    with pytest.raises(PipelineError, match="output changed"):
+        run_stage(manifest, "capture", command, output, root, manifest_path, history,
+                  60, True, True, False)
+
+
+def test_resume_rejects_changed_collector_command(tmp_path, monkeypatch):
+    manifest, command, output, root, manifest_path, history = _run_stage_once(
+        tmp_path, monkeypatch
+    )
+    changed = [*command, "--new-option"]
+    with pytest.raises(PipelineError, match="command changed"):
+        run_stage(manifest, "capture", changed, output, root, manifest_path, history,
+                  60, True, True, False)
+
+
+def test_success_exit_without_output_is_recorded_as_failed(tmp_path, monkeypatch):
+    root = tmp_path / "repo"
+    root.mkdir()
+    output = root / "missing-capture"
+    manifest_path = tmp_path / "run_manifest.json"
+    history = tmp_path / "history.jsonl"
+    manifest = {"run_id": "test-run", "stages": {}}
+    monkeypatch.setattr(
+        orchestrator, "execute",
+        lambda *_args, **_kwargs: {"status": "SUCCEEDED", "exit_code": 0},
+    )
+    with pytest.raises(PipelineError, match="did not create"):
+        run_stage(manifest, "capture", ["collector"], output, root, manifest_path,
+                  history, 60, True, False, False)
+    assert manifest["stages"]["capture"]["status"] == "FAILED"
