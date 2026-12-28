@@ -33,7 +33,8 @@ python3 -m pytest -q \
 ## 3. Download live TSETMC data and replay V4
 
 ```bash
-python3 scripts/research/adjustment/audit/run_foolad_live_replay.py
+python3 scripts/research/adjustment/audit/run_foolad_live_replay.py \
+  --keep-output "$HOME/tmp/marketsage-foolad-live-$(date -u +%Y%m%dT%H%M%SZ)"
 ```
 
 The script:
@@ -42,7 +43,7 @@ The script:
 - feeds the downloader's headered A0 CSV and the downloaded JSON feeds into V4;
 - prints acquisition counts, V4 row counts, date coverage, blockers and warnings.
 
-All downloaded files and V4 outputs are placed in a temporary directory and removed on exit. It does not overwrite the repository's evidence, ledger or derived outputs.
+By default, downloaded files and V4 outputs are placed in a temporary directory and removed on exit. With `--keep-output`, the complete workspace is copied to the specified new destination before the temporary directory is removed. The destination must not exist; choose a fresh timestamped path. It does not overwrite the repository's evidence, ledger or derived outputs.
 
 A V4 status of `BLOCKED_SOURCE_OR_RECONCILIATION_ISSUES` means the engine emitted a review candidate but identified source/reconciliation blockers. It is not a successful acceptance. Even `RESEARCH_REVIEW_REQUIRED_NOT_PRODUCTION_APPROVED` is research-only.
 
