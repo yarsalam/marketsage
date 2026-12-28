@@ -7,7 +7,8 @@ import pytest
 
 from scripts.research import adjustment_orchestrator as orchestrator
 from scripts.research.adjustment_orchestrator import (
-    PipelineError, StageExecutionError, compare_records, file_diff, fingerprint, previous_run, run_stage,
+    PipelineError, StageExecutionError, compare_records, file_diff, fingerprint, previous_run,
+    run_stage, symbol_recalculation_plan,
 )
 
 
@@ -200,6 +201,36 @@ def _minimal_config():
             "tsetmc": {"argv": ["tsetmc"]},
         },
     }
+
+
+def test_recalculation_plan_scopes_symbol_changes_and_broadcasts_shared_changes():
+    symbols = [
+        {"symbol": "الف", "slug": "alpha", "ins_code": "1"},
+        {"symbol": "ب", "slug": "beta", "ins_code": "2"},
+        {"symbol": "ج", "slug": "gamma", "ins_code": "3"},
+    ]
+    plan = symbol_recalculation_plan(
+        symbols,
+        {
+            "tsetmc:alpha": {"added": ["20261228"], "removed": [], "modified": []},
+            "tsetmc:beta": {"added": [], "removed": [], "modified": []},
+        },
+        {"beta:event-ledger.csv": {"old": None, "new": "abc"}},
+        {"gamma": {"old": None, "new": "def"}},
+        codal_changed=False,
+        pending=False,
+    )
+    assert plan == {"alpha": True, "beta": True, "gamma": True}
+    unchanged = symbol_recalculation_plan(
+        symbols,
+        {"tsetmc:alpha": {"added": ["1"], "removed": [], "modified": []}},
+        {}, {}, codal_changed=False, pending=False,
+    )
+    assert unchanged == {"alpha": True, "beta": False, "gamma": False}
+    shared = symbol_recalculation_plan(
+        symbols, {}, {}, {}, codal_changed=True, pending=False
+    )
+    assert shared == {"alpha": True, "beta": True, "gamma": True}
 
 
 def test_config_loads_multi_symbol_csv_universe(tmp_path):
