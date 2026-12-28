@@ -6,7 +6,7 @@ jest.mock('axios');
 
 const mockedAxios = jest.mocked(axios);
 
-describe('MarketsService source observability endpoints', () => {
+describe('MarketsService analysis endpoints', () => {
   let service: MarketsService;
   const originalAnalysisUrl = process.env.ANALYSIS_ENGINE_URL;
 
@@ -25,15 +25,15 @@ describe('MarketsService source observability endpoints', () => {
   });
 
   it.each([
-    ['getSources', '/sources'],
-    ['getInstruments', '/instruments'],
-    ['getDataQuality', '/data-quality'],
-    ['getIranProviders', '/iran-market/providers'],
-  ] as const)('forwards %s to the matching analysis endpoint', async (method, path) => {
-    const response = { data: { source: path, verified: false } };
+    ['listMarkets', '/markets', () => service.listMarkets()],
+    ['getScores', '/scores', () => service.getScores()],
+    ['getDataStatus', '/data-status', () => service.getDataStatus()],
+    ['getBacktest', '/backtest?top_n=3&transaction_cost_bps=10', () => service.getBacktest()],
+  ] as const)('forwards %s to the matching analysis endpoint', async (_method, path, invoke) => {
+    const response = { data: { endpoint: path, verified: false } };
     mockedAxios.get.mockResolvedValue(response as never);
 
-    const result = await service[method]();
+    const result = await invoke();
 
     expect(result).toEqual(response.data);
     expect(mockedAxios.get).toHaveBeenCalledWith(
@@ -45,12 +45,23 @@ describe('MarketsService source observability endpoints', () => {
     );
   });
 
+  it('encodes backtest query parameters', async () => {
+    mockedAxios.get.mockResolvedValue({ data: { ok: true } } as never);
+
+    await service.getBacktest('5', '12.5');
+
+    expect(mockedAxios.get).toHaveBeenCalledWith(
+      'http://analysis-engine:8000/backtest?top_n=5&transaction_cost_bps=12.5',
+      expect.any(Object),
+    );
+  });
+
   it('returns a bounded service-unavailable error when the analysis engine is unreachable', async () => {
     mockedAxios.get.mockRejectedValue(new Error('internal network detail'));
 
-    await expect(service.getSources()).rejects.toBeInstanceOf(ServiceUnavailableException);
-    await expect(service.getInstruments()).rejects.toBeInstanceOf(ServiceUnavailableException);
-    await expect(service.getDataQuality()).rejects.toBeInstanceOf(ServiceUnavailableException);
-    await expect(service.getIranProviders()).rejects.toBeInstanceOf(ServiceUnavailableException);
+    await expect(service.listMarkets()).rejects.toBeInstanceOf(ServiceUnavailableException);
+    await expect(service.getScores()).rejects.toBeInstanceOf(ServiceUnavailableException);
+    await expect(service.getDataStatus()).rejects.toBeInstanceOf(ServiceUnavailableException);
+    await expect(service.getBacktest()).rejects.toBeInstanceOf(ServiceUnavailableException);
   });
 });
