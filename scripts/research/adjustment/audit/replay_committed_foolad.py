@@ -84,7 +84,10 @@ def replay(output_dir: Path) -> dict:
         "schema_version": 1,
         "symbol": "فولاد",
         "ins_code": "46348559193224090",
-        "source_snapshot": {\n            "a0_through": result.get("quality_report", {}).get("date_coverage", {}).get("a0_through"),\n            "daily_json_through": result.get("quality_report", {}).get("date_coverage", {}).get("json_through"),\n        },
+        "source_snapshot": {
+            "a0_through": result.get("quality_report", {}).get("date_coverage", {}).get("a0_through"),
+            "daily_json_through": result.get("quality_report", {}).get("date_coverage", {}).get("json_through"),
+        },
         "source_sha256": before,
         "engine_version": result.get("engine_version"),
         "engine_status": result.get("status"),
