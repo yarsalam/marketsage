@@ -256,6 +256,9 @@ def run_stage(manifest: dict, name: str, argv: list[str], output: Path, root: Pa
         atomic_json(manifest_path, manifest)
         append_event(history, {"at": now(), "run_id": manifest["run_id"],
                                "stage": name, "state": "FAILED"})
+        if fail_run:
+            manifest.update({"state": "FAILED", "failed_stage": name, "completed_at": now()})
+            atomic_json(manifest_path, manifest)
         raise PipelineError(f"{name} reported success but did not create {output}")
     manifest["stages"][name]["command_sha256"] = command_hash
     manifest["stages"][name]["output_fingerprint"] = fingerprint(output)["sha256"]
