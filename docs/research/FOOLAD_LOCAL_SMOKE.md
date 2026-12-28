@@ -126,3 +126,20 @@ The matrix groups multiple TSETMC feed observations on the same date; it does no
 For an acquisition archive whose CODAL records have not yet been curated, the matrix deliberately reports those event dates as having no explicit structured CODAL link. Review and add a source-hashed reconciliation record before treating a link as supported.
 
 The script is a coverage and review tool, not a new adjustment engine. It does not modify the Event Ledger, accept PA factors, infer the funding source of SC events, compute total return, promote a series or enable production.
+
+
+## 7. Replay a retained live capture offline (no new network request)
+
+If the live capture has already been downloaded and retained, rerun V4 against those exact immutable source bytes without contacting TSETMC again:
+
+```bash
+cd "$HOME/projects/marketsage"
+REPLAY_OUT="$HOME/tmp/foolad-v4-replay-$(date -u +%Y%m%dT%H%M%SZ)"
+python3 scripts/research/adjustment/audit/replay_foolad_capture.py \
+  --input "$HOME/tmp/marketsage-foolad-live-14051007T094825Z.tar.gz" \
+  --output-dir "$REPLAY_OUT"
+```
+
+Replace the input path only if the retained archive has a different exact name. The tool accepts either the retained directory or the `.tar.gz` created by `run_foolad_live_replay.py --keep-output`. It validates the acquisition manifest, A0/A1 date-set check, required source files and instrument identity, then runs the V4 engine into a new output directory. It does not modify the source archive or Event Ledger. The replay summary records source hashes, output row counts, blockers and warnings. It fails closed on incomplete acquisition or unsafe archive members, and refuses to overwrite an existing output directory.
+
+This offline replay is a reproducibility check against the retained capture. A fresh live download remains a separate networked-machine operation; the GitHub-hosted CI workflow is not used as a live TSETMC/CODAL downloader.
