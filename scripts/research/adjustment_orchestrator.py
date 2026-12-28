@@ -419,6 +419,8 @@ def run(config_path: Path, run_id: str | None = None, resume: bool = False,
         for rule in cfg.get("record_comparison", []):
             for symbol in symbols:
                 key = rule["source_key"].format(**symbol)
+                if key not in source_dirs:
+                    continue
                 new_matches = sorted(Path(source_dirs[key]).rglob(rule["glob"]))
                 if len(new_matches) != 1:
                     raise PipelineError(f"Expected one {rule['glob']!r} under {source_dirs[key]}, found {len(new_matches)}")
@@ -444,11 +446,17 @@ def run(config_path: Path, run_id: str | None = None, resume: bool = False,
         identity_hashes = {}
         for symbol in symbols:
             slug = symbol["slug"]
+            if f"tsetmc:{slug}" not in source_dirs:
+                continue
             canonical = evidence / slug / "identity.json"
             captured_dir = Path(source_dirs[f"tsetmc:{slug}"])
             captured = sorted(captured_dir.rglob(cfg.get("identity_glob", "*identity*.json")))
             if not canonical.is_file() or len(captured) != 1:
-                raise PipelineError(f"Identity mismatch: canonical={canonical.is_file()}, captured_matches={len(captured)} for {slug}")
+                symbol_states[slug] = {
+                    "state": "BLOCKED_IDENTITY_MISMATCH",
+                    "error": f"canonical={canonical.is_file()}, captured_matches={len(captured)}",
+                }
+                continue
             material = {"canonical": sha256(canonical), "captured": sha256(captured[0])}
             identity_hashes[slug] = hashlib.sha256(
                 json.dumps(material, sort_keys=True, separators=(",", ":")).encode()).hexdigest()
