@@ -1,0 +1,242 @@
+#!/usr/bin/env python3
+"""Run the V7 evidence gate and approved-factor adapter on an explicitly reviewed bundle.
+
+Bundle schema is intentionally explicit: instrument, evidence, observations, events,
+and decisions. This command never manufactures decisions from Event Ledger rows or
+TSETMC PA/SC values. A human-reviewed bundle is required for every symbol.
+"""
+from __future__ import annotations
+
+import argparse
+import csv
+import hashlib
+import json
+import shutil
+import sys
+from datetime import date, datetime
+from decimal import Decimal
+from pathlib import Path
+
+from marketsage_adjustment_engine_v7.contracts import (
+    CorporateActionEvent, DecisionRecord, EventDateKind, EvidenceReference,
+    InstrumentIdentity, SourceKind, SourceObservation, TypedEventDate,
+)
+from marketsage_adjustment_engine_v7.engine_adapter import adapt_approved_factors
+from marketsage_adjustment_engine_v7.gate import EvidenceGate
+
+
+class PipelineInputError(ValueError):
+    pass
+
+
+def digest(path: Path) -> str:
+    h = hashlib.sha256()
+    with path.open("rb") as f:
+        for chunk in iter(lambda: f.read(1024 * 1024), b""):
+            h.update(chunk)
+    return h.hexdigest()
+
+
+def load_json(path: Path) -> dict:
+    try:
+        value = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError) as exc:
+        raise PipelineInputError(f"Cannot read JSON input {path}: {exc}") from exc
+    if not isinstance(value, dict):
+        raise PipelineInputError(f"Expected a JSON object: {path}")
+    return value
+
+
+def build_bundle(path: Path, expected_symbol: str, expected_ins_code: str):
+    bundle = load_json(path)
+    if bundle.get("schema_version") != 1:
+        raise PipelineInputError("Unsupported V7 review bundle schema_version")
+    raw_identity = bundle.get("instrument")
+    if not isinstance(raw_identity, dict):
+        raise PipelineInputError("Bundle requires instrument object")
+    if raw_identity.get("symbol") != expected_symbol or str(raw_identity.get("ins_code")) != str(expected_ins_code):
+        raise PipelineInputError("Bundle instrument does not match orchestrator symbol/ins_code")
+    instrument = InstrumentIdentity(
+        symbol=raw_identity["symbol"], ins_code=str(raw_identity["ins_code"]),
+        exchange=raw_identity.get("exchange", "TSE"),
+        currency=raw_identity.get("currency", "IRR"),
+    )
+    evidence = tuple(EvidenceReference(
+        evidence_id=x["evidence_id"], source_kind=SourceKind(x["source_kind"]),
+        locator=x["locator"], sha256=x["sha256"],
+        retrieved_at=datetime.fromisoformat(x["retrieved_at"].replace("Z", "+00:00")),
+        publisher=x.get("publisher", ""),
+    ) for x in bundle.get("evidence", []))
+    observations = tuple(SourceObservation(
+        observation_id=x["observation_id"], source_kind=SourceKind(x["source_kind"]),
+        instrument=instrument,
+        provider_date=date.fromisoformat(x["provider_date"]) if x.get("provider_date") else None,
+        payload_sha256=x["payload_sha256"], source_locator=x["source_locator"],
+        native_key=x.get("native_key", ""), native_id_usable=x.get("native_id_usable", True),
+    ) for x in bundle.get("observations", []))
+    events = tuple(CorporateActionEvent(
+        event_id=x["event_id"], instrument=instrument, event_type=x["event_type"],
+        source_observation_ids=tuple(x["source_observation_ids"]),
+        typed_dates=tuple(TypedEventDate(
+            value=date.fromisoformat(d["value"]), kind=EventDateKind(d["kind"]),
+            evidence_ids=tuple(d["evidence_ids"]), notes=d.get("notes", ""),
+        ) for d in x.get("typed_dates", [])),
+    ) for x in bundle.get("events", []))
+    decisions = tuple(DecisionRecord(
+        decision_id=x["decision_id"], subject_id=x["subject_id"],
+        dimension=x["dimension"], outcome=x["outcome"], actor=x["actor"],
+        rationale=x["rationale"], evidence_ids=tuple(x.get("evidence_ids", [])),
+        payload=x.get("payload", {}), supersedes=tuple(x.get("supersedes", [])),
+    ) for x in bundle.get("decisions", []))
+    if not evidence or not observations or not events or not decisions:
+        raise PipelineInputError("Bundle must contain non-empty evidence, observations, events and decisions")
+    if len({x.evidence_id for x in evidence}) != len(evidence):
+        raise PipelineInputError("Duplicate evidence_id in bundle")
+    if len({x.observation_id for x in observations}) != len(observations):
+        raise PipelineInputError("Duplicate observation_id in bundle")
+    if len({x.event_id for x in events}) != len(events):
+        raise PipelineInputError("Duplicate event_id in bundle")
+    return bundle, instrument, evidence, observations, events, decisions
+
+
+def raw_rows(path: Path) -> list[dict]:
+    required = {"date", "open", "high", "low", "close", "final_price", "volume"}
+    rows = []
+    with path.open("r", encoding="utf-8-sig", newline="") as stream:
+        reader = csv.DictReader(stream)
+        if not required.issubset(set(reader.fieldnames or [])):
+            raise PipelineInputError(f"Raw CSV missing columns: {sorted(required - set(reader.fieldnames or []))}")
+        for n, row in enumerate(reader, 2):
+            rows.append({
+                "date": row["date"],
+                "raw_open": row["open"], "raw_high": row["high"],
+                "raw_low": row["low"], "raw_close": row["close"],
+                "raw_last": row["final_price"], "raw_volume": row["volume"],
+                "raw_prev_price": row.get("prev_price", ""),
+                "raw_value": row.get("value", ""), "raw_trades": row.get("trades", ""),
+            })
+    if not rows:
+        raise PipelineInputError("Raw OHLCV CSV is empty")
+    return rows
+
+
+def json_default(value):
+    if isinstance(value, (Decimal, date, datetime)):
+        return str(value) if isinstance(value, Decimal) else value.isoformat()
+    raise TypeError(type(value).__name__)
+
+
+def run(args) -> int:
+    bundle_path, raw_path, out = Path(args.bundle), Path(args.raw_csv), Path(args.output_dir)
+    if not bundle_path.is_file() or not raw_path.is_file():
+        raise PipelineInputError(f"Required input missing: bundle={bundle_path.is_file()}, raw_csv={raw_path.is_file()}")
+    bundle, instrument, evidence, observations, events, decisions = build_bundle(
+        bundle_path, args.symbol, args.ins_code
+    )
+    by_id = {x.observation_id: x for x in observations}
+    gate = EvidenceGate()
+    price_results, volume_results, gate_audit = [], [], []
+    for event in events:
+        linked = [by_id[x] for x in event.source_observation_ids if x in by_id]
+        if len(linked) != len(event.source_observation_ids):
+            raise PipelineInputError(f"Event {event.event_id} references unknown observation")
+        for kind, method, target in (
+            (SourceKind.PA, gate.approve_price_factor, price_results),
+            (SourceKind.SC, gate.approve_volume_factor, volume_results),
+        ):
+            matches = [o for o in linked if o.source_kind is kind]
+            if len(matches) > 1:
+                raise PipelineInputError(f"Event {event.event_id} has multiple {kind.value} observations; resolve explicitly")
+            if not matches:
+                continue
+            result = method(event, matches[0], decisions, evidence)
+            gate_audit.append({
+                "event_id": event.event_id, "observation_id": matches[0].observation_id,
+                "dimension": result.dimension.value, "approved": result.approved,
+                "reasons": list(result.reasons), "decision_id": result.decision_id,
+            })
+            if not result.approved:
+                raise PipelineInputError(
+                    f"V7 gate rejected event={event.event_id} source={kind.value}: {','.join(result.reasons)}"
+                )
+            target.append(result)
+    if not price_results and not volume_results:
+        raise PipelineInputError("No PA/SC observations were approved; refusing to emit an unadjusted series")
+    adapted = adapt_approved_factors(
+        raw_rows(raw_path), instrument, price_results, volume_results
+    )
+    out.mkdir(parents=True, exist_ok=True)
+    series_path = out / "adjusted-series.csv"
+    fields = list(adapted.rows[0].keys())
+    with series_path.open("w", encoding="utf-8", newline="") as stream:
+        writer = csv.DictWriter(stream, fieldnames=fields, lineterminator="\n")
+        writer.writeheader()
+        for row in adapted.rows:
+            writer.writerow({k: str(v) if isinstance(v, Decimal) else v for k, v in row.items()})
+    factors_path = out / "approved-factors.json"
+    factors_path.write_text(json.dumps([
+        {
+            "event_id": x.event_id, "decision_id": x.decision_id,
+            "observation_id": x.observation_id, "effective_date": x.effective_date.isoformat(),
+            "factor": str(x.factor), "factor_kind": x.factor_kind,
+            "instrument_hash": x.instrument_hash, "evidence_ids": list(x.evidence_ids),
+            "evidence_hashes": list(x.evidence_hashes), "policy_version": x.policy_version,
+        } for x in adapted.applied_factors
+    ], ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+    manifest = {
+        "schema_version": 1, "status": "RESEARCH_OUTPUT_NOT_PRODUCTION_APPROVED",
+        "symbol": args.symbol, "ins_code": args.ins_code,
+        "instrument_hash": adapted.instrument_hash, "policy_version": adapted.policy_version,
+        "bundle_sha256": digest(bundle_path), "raw_csv_sha256": digest(raw_path),
+        "adjusted_series_sha256": digest(series_path), "approved_factors_sha256": digest(factors_path),
+        "raw_rows": len(raw_rows(raw_path)), "output_rows": len(adapted.rows),
+        "approved_price_factors": len(price_results), "approved_volume_factors": len(volume_results),
+        "gate_audit": gate_audit, "production_approved": False,
+        "accepted_series_promoted": False, "total_return_computed": False,
+    }
+    (out / "pipeline_manifest.json").write_text(
+        json.dumps(manifest, ensure_ascii=False, indent=2) + "\n", encoding="utf-8"
+    )
+    print(json.dumps(manifest, ensure_ascii=False, indent=2))
+    return 0
+
+
+def publish(args) -> int:
+    source, target = Path(args.input_dir), Path(args.output_dir)
+    manifest_path = source / "pipeline_manifest.json"
+    manifest = load_json(manifest_path)
+    if manifest.get("status") != "RESEARCH_OUTPUT_NOT_PRODUCTION_APPROVED" or manifest.get("production_approved") is not False:
+        raise PipelineInputError("Input is not a valid research-only V7 output")
+    for filename, key in (
+        ("adjusted-series.csv", "adjusted_series_sha256"),
+        ("approved-factors.json", "approved_factors_sha256"),
+    ):
+        path = source / filename
+        if not path.is_file() or digest(path) != manifest.get(key):
+            raise PipelineInputError(f"Published artifact missing or hash mismatch: {filename}")
+    target.mkdir(parents=True, exist_ok=True)
+    for filename in ("adjusted-series.csv", "approved-factors.json", "pipeline_manifest.json"):
+        shutil.copy2(source / filename, target / filename)
+    print(json.dumps({"status": "PUBLISHED_RESEARCH_ARTIFACTS_ONLY", "output_dir": str(target)}, ensure_ascii=False))
+    return 0
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    sub = parser.add_subparsers(dest="action", required=True)
+    run_parser = sub.add_parser("run")
+    for name in ("bundle", "raw-csv", "output-dir", "symbol", "ins-code"):
+        run_parser.add_argument("--" + name, required=True)
+    publish_parser = sub.add_parser("publish")
+    publish_parser.add_argument("--input-dir", required=True)
+    publish_parser.add_argument("--output-dir", required=True)
+    args = parser.parse_args()
+    try:
+        return run(args) if args.action == "run" else publish(args)
+    except (PipelineInputError, OSError, ValueError, KeyError, TypeError) as exc:
+        print(f"V7_PIPELINE_ERROR: {exc}", file=sys.stderr)
+        return 2
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
