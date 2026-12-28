@@ -224,5 +224,15 @@ class QuerySelectionTests(unittest.TestCase):
         self.assertTrue(mod.letter_matches_query_filter(old_letter, None))
 
 
+    def test_verified_resume_reuses_do_not_consume_new_download_limit(self):
+        # The limit counter advances only when a letter has at least one new attempt.
+        self.assertFalse(mod.download_limit_reached(5, 0))
+        self.assertFalse(mod.download_limit_reached(5, 4))
+        self.assertTrue(mod.download_limit_reached(5, 5))
+
+    def test_zero_download_limit_remains_unbounded(self):
+        self.assertFalse(mod.download_limit_reached(0, 1000))
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)
