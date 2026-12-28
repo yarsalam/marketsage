@@ -48,7 +48,7 @@ def test_meeting_registration_and_provider_dates_remain_distinct():
     assert len(set(dates.values())) == 3
 
 
-def test_source_hashes_are_sha256_and_scanned_attachment_is_not_claimed_ocrd():
+def test_source_hashes_are_sha256_and_scanned_attachment_ocr_is_disclosed():
     record = load_record()
     sources = record["codal_sources"]
 
@@ -63,7 +63,10 @@ def test_source_hashes_are_sha256_and_scanned_attachment_is_not_claimed_ocrd():
 
     registration = next(item for item in sources if item["tracing_no"] == "1004878")
     assert registration["registry_certificate_visual_review"]["review_method"] == "manual_visual_inspection"
-    assert registration["registry_certificate_visual_review"]["automated_ocr_performed"] is False
+    assert registration["registry_certificate_visual_review"]["automated_ocr_performed"] is True
+    assert registration["ocr"]["engine"] == "Tesseract"
+    assert registration["ocr"]["language"] == "fas"
+    assert registration["ocr"]["numeric_claims_independently_verified_against_image"] is False
 
 
 def test_reconciliation_remains_pending_and_does_not_promote_ledger_or_production():
