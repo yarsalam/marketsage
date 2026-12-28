@@ -12,12 +12,14 @@ import csv
 import hashlib
 import json
 import shutil
+import sys
 import tempfile
 from pathlib import Path
 
-from marketsage_adjustment_engine_v4.core import build_symbol
-
 ROOT = Path(__file__).resolve().parents[4]
+sys.path.insert(0, str(ROOT))
+
+from marketsage_adjustment_engine_v4.core import build_symbol
 EVIDENCE = ROOT / "data/market-research/iran-equities/adjustment-evidence"
 SYMBOL_DIR = EVIDENCE / "foolad"
 A0 = EVIDENCE / "_shared/official_chart_validation/foolad_official_chart_raw.decoded.csv"
