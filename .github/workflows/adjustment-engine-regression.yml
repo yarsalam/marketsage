@@ -79,7 +79,8 @@ jobs:
             tests/test_v6_cli.py \
             tests/test_v7_contracts.py \
             tests/test_v7_adapter.py \
-            tests/test_v7_adapter_gate.py
+            tests/test_v7_adapter_gate.py \
+            tests/test_v7_engine_adapter.py
       - name: Compile adjustment packages
         run: |
           python -m compileall -q \
