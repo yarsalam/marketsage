@@ -85,3 +85,36 @@ Regression coverage now includes deliberately mismatched MIME/signature cases an
 ## Live replay artifact retention
 
 The Foolad live replay script now accepts optional `--keep-output PATH`. When supplied, it copies the complete temporary workspace (raw TSETMC capture, acquisition manifest, staged symbol inputs and V4 outputs) to the requested path and includes `retained_artifacts_path` in the printed summary. The destination must not already exist and must not be inside the temporary workspace. Default behavior remains ephemeral. Unit tests cover complete copying, no-overwrite behavior and rejection of nested destinations.
+
+
+## Retained live replay artifact inspection — 2026-12-28 (supersedes prior ephemeral run)
+
+A second local live replay was run after adding `--keep-output`. The complete archive was received and inspected, including raw TSETMC payloads, acquisition manifest, staged Event Ledger, V4 outputs and quality report.
+
+### Acquisition and cross-source checks
+
+- A0: 4,296 rows, 2007-03-11 through 2026-12-27.
+- A1: 4,296 rows, same date set as A0.
+- TSETMC daily JSON: 4,711 rows, comprising 4,296 positive-volume dates and 415 zero-volume observations retained separately.
+- PA: 23 rows; SC: 12 rows; identity payload: 22 rows.
+- Every one of the 4,296 A0 trading dates has a JSON daily row. All six compared fields (open, high, low, close, last and volume) match exactly; no invalid JSON opens or positive-volume JSON dates missing from A0 were found.
+- No zero-volume JSON date conflicts with an A0 trading date.
+- V4 quality report: zero blockers, zero warnings, zero quarantined event groups, zero invalid ledger dates, and zero invalid ledger rows.
+- Identity was validated using the TSETMC sentinel `insCode=0` only with matching ticker `فولاد` and issuer `فولاد مباركه اصفهان`; ISIN `IRO1FOLD0009` and instrumentID `IRO1FOLD0001` were retained.
+
+### Event and factor diagnostics
+
+- V4 emitted 35 source event decisions: 23 price-adjust records and 12 share-change records, on 30 distinct calendar dates. Five dates contain both a PA and an SC record.
+- All 23 PA dates have an exact-date Event Ledger overlap. The reconciliation output explicitly labels these as `SAME_DATE_RECORDS_PRESENT_NOT_PROOF_OF_SAME_EVENT`; date equality does not prove that the TSETMC dEven is the AGM, entitlement, ex-date, approval or legal registration date.
+- All 12 SC records were applied to historical volume basis only. No paid/free/mixed capital classification was inferred. Their event classification remains unverified by the V4 source comparison.
+- Price factors were applied to dates strictly before each source dEven; share factors were applied to volume only. The cumulative products in this run are approximately 0.02484440447 for price and 122.46835443 for historical volume normalization. These are candidate transformation factors, not evidence that every underlying event has been legally classified.
+- `total_return.csv` contains blank index values with `NOT_COMPUTED_NO_VERIFIED_INVESTOR_CASHFLOW_SERIES`. Total return is not calculated or validated.
+- `expected_through` remains null. The run therefore has no explicit expected-latest-date target, even though its observed A0/A1 coverage ends on 2026-12-27.
+
+### CODAL evidence boundary
+
+The retained archive contains TSETMC raw payloads and the staged Event Ledger, but no original CODAL letters or attachments. Some ledger notes cite CODAL notices, including historical capital/dividend evidence, but those underlying documents were not part of this archive and were not independently inspected in this replay review. OCR/document ingestion and legal/economic classification remain separate pending work.
+
+### Disposition
+
+This run is materially cleaner than the prior ephemeral replay: the earlier three data-quality warnings are absent, all 4,296 daily trading rows reconcile exactly between A0 and JSON, and the complete artifact set is retained for audit. It still remains `RESEARCH_REVIEW_REQUIRED_NOT_PRODUCTION_APPROVED`. No event is newly accepted, no Event Ledger row is promoted, no production or scheduler approval is granted, and PR #89 remains unmerged.
