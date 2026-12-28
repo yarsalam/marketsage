@@ -17,7 +17,7 @@ The current Foolad orchestrator configuration intentionally leaves both `reconci
 
 `scripts/research/adjustment/acquisition/marketsage_tsetmc_historical_downloader.py` is an acquisition-only downloader. Its declared outputs include TSETMC A0/A1 chart histories, daily closing-price JSON, PA and SC feeds, instrument identity and last-possible-trading-day data. It preserves raw transport bodies and decoded payloads with metadata/hashes. Its own module documentation explicitly says it does not calculate factors, merge PA/SC events, build a legal event ledger, or approve data.
 
-The CODAL collector is `scripts/research/adjustment/acquisition/download_codal_corporate_actions.py`. The orchestrator invokes it independently from the TSETMC downloader and fingerprints the resulting snapshots.
+The CODAL collector is `scripts/research/adjustment/acquisition/download_codal_corporate_actions.py`. The orchestrator invokes it independently from the TSETMC downloader and fingerprints the resulting snapshots. A bounded live smoke from the GitHub-hosted runner could not resolve the TSETMC or CODAL hostnames (`Temporary failure in name resolution`); this establishes a runner egress/DNS limitation, not that the public services are down. The local smoke script `scripts/research/adjustment/audit/run_foolad_live_replay.py` is provided for execution from a networked developer machine.
 
 ### Orchestration
 
@@ -53,7 +53,7 @@ On the audited base commit, GitHub Actions run `52261458349` showed:
 - user backend: build passed, but Jest failed to compile `markets.service.spec.ts` because the test calls four methods not implemented on `MarketsService`;
 - the overall CI run failed.
 
-The current main CI workflow did not run the V4, V5, V6 and V7 adjustment test suites. This branch adds a dedicated regression workflow. On commit `d9ce3df`, 94 tests passed, including the committed-data Foolad V4 replay and the headered A0 CSV parser test; the package compile step also passed. A live TSETMC/CODAL acquisition smoke is being exercised separately.
+The current main CI workflow did not run the V4, V5, V6 and V7 adjustment test suites. This branch adds a dedicated regression workflow. On commit `e989674`, 95 tests passed, including the committed-data Foolad V4 replay, the headered A0 CSV parser test, and the TSETMC bounded-probe regression; the package compile step also passed. The CODAL collector's two existing v2.0.5 regression suites have now been added to the same workflow and are awaiting the next CI result. Live TSETMC and CODAL acquisition from GitHub-hosted runners is blocked by DNS resolution failure.
 
 ## Local-only evidence boundary
 
@@ -61,13 +61,13 @@ The previous local Git status showed untracked evidence and output directories, 
 
 ## Required work before asking for a local pull/test
 
-1. Put all tracked adjustment unit/regression suites into CI so failures are visible on the working branch.
+1. Keep all tracked adjustment, TSETMC acquisition and CODAL acquisition unit/regression suites in CI so failures are visible on the working branch.
 2. Run the V4 pipeline against a frozen, hash-identified Foolad fixture from the committed evidence; compare output row counts, date coverage, raw OHLCV, factor boundaries, PA/SC decisions, quarantine counts and output hashes.
 3. Reconcile V4's exact-date ledger diagnostic with the canonical event ledger and explicit event/source links. Do not equate date overlap with event identity.
 4. Connect the orchestrator to a tested reconciliation command and a versioned adjustment command only after their input/output contracts are explicit. Keep the current fail-closed block until then.
 5. Add regression cases for the Foolad 2026 dividend, the SC-only capital events, duplicate/reciprocal PA rows, missing or revised source rows, identity mismatch, non-trading/stale observations, and immutable-output behavior.
 6. Validate the candidate series against the same frozen reference definition, field, anchor, date set, units and rounding policy. Explain residuals; do not rely on a single median-error statistic.
-7. Only then create a reviewable PR/commit and provide the owner with a precise pull and local smoke-test procedure.
+7. The draft PR is `#89` against the canonical research branch; it is not merged. After the latest CODAL regression run passes, provide the owner with a precise pull and local live-network smoke-test procedure. The live smoke must be run on a networked developer machine because the GitHub-hosted runner cannot resolve the external source hosts.
 
 ## Release boundary
 
