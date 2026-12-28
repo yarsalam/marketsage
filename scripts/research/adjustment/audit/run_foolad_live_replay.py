@@ -57,8 +57,17 @@ def main() -> int:
             "--pace", "0.25",
         ]
         print("LIVE_TSETMC_PROBE=" + json.dumps(probe, ensure_ascii=False), flush=True)
-        probed = subprocess.run(probe, cwd=REPO_ROOT, text=True, capture_output=True,
-                                check=False, timeout=90)
+        try:
+            probed = subprocess.run(probe, cwd=REPO_ROOT, text=True, capture_output=True,
+                                    check=False, timeout=90)
+        except subprocess.TimeoutExpired as exc:
+            for label, value in (("STDOUT", exc.stdout), ("STDERR", exc.stderr)):
+                if value:
+                    decoded = value.decode("utf-8", errors="replace") if isinstance(value, bytes) else value
+                    print(f"LIVE_TSETMC_PROBE_{label}_PARTIAL_BEGIN")
+                    print(decoded[-8000:])
+                    print(f"LIVE_TSETMC_PROBE_{label}_PARTIAL_END")
+            raise SystemExit("TSETMC endpoint probe exceeded 90 seconds; inspect the last PROBE_START endpoint.")
         if probed.stdout:
             print("LIVE_TSETMC_PROBE_STDOUT_BEGIN")
             print(probed.stdout[-8000:])
