@@ -142,6 +142,27 @@ def test_resume_rejects_changed_collector_command(tmp_path, monkeypatch):
                   60, True, True, False)
 
 
+def test_isolated_symbol_stage_failure_does_not_fail_universe_run(tmp_path, monkeypatch):
+    root = tmp_path / "repo"
+    root.mkdir()
+    output = root / "failed-symbol"
+    manifest_path = tmp_path / "run_manifest.json"
+    history = tmp_path / "history.jsonl"
+    manifest = {"run_id": "test-run", "state": "RUNNING", "stages": {}}
+    monkeypatch.setattr(
+        orchestrator, "execute",
+        lambda *_args, **_kwargs: {"status": "FAILED", "exit_code": 2,
+                                   "stderr_tail": "symbol-specific source unavailable"},
+    )
+    with pytest.raises(PipelineError, match="collector failed"):
+        run_stage(manifest, "tsetmc:bad-symbol", ["collector"], output, root,
+                  manifest_path, history, 60, False, False, False, fail_run=False)
+    assert manifest["stages"]["tsetmc:bad-symbol"]["status"] == "FAILED"
+    assert manifest["state"] == "RUNNING"
+    persisted = json.loads(manifest_path.read_text(encoding="utf-8"))
+    assert persisted["state"] == "RUNNING"
+
+
 def test_success_exit_without_output_is_recorded_as_failed(tmp_path, monkeypatch):
     root = tmp_path / "repo"
     root.mkdir()
