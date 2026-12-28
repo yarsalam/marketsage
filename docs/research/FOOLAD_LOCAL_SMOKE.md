@@ -104,3 +104,25 @@ After the command completes, archive the same output directory before sharing it
 ## Important
 
 Do not merge the draft PR or mark the Foolad series accepted solely because these smoke tests pass. Event identity, CODAL evidence links, PA/SC economics, residuals against the controlled reference, and the orchestrator's review gate still require validation.
+
+
+## 6. Build the complete TSETMC↔CODAL event evidence matrix
+
+After a live CODAL acquisition has been resumed to completion and its curated reconciliation records have been reviewed, build a dated coverage matrix from the immutable TSETMC PA/SC feeds and Event Ledger:
+
+```bash
+cd "$HOME/projects/marketsage"
+MATRIX_OUT="$HOME/tmp/foolad-event-matrix-$(date -u +%Y%m%dT%H%M%SZ)"
+python3 scripts/research/adjustment/audit/build_foolad_event_evidence_matrix.py \
+  --output-dir "$MATRIX_OUT"
+```
+
+The default run reads the repository's retained PA/SC snapshots, Event Ledger and explicit structured CODAL reconciliation JSON files. It writes:
+- `foolad_event_evidence_matrix.csv`: one row per unique TSETMC event date, with PA/SC observations, exact-date Event Ledger join, explicit CODAL link status, source hashes and review gate.
+- `summary.json`: source counts, PA/SC overlap dates, unmatched dates, CODAL link coverage and fail-closed safety flags.
+
+The matrix groups multiple TSETMC feed observations on the same date; it does not equate 35 feed observations with 35 distinct economic events. It only recognizes a CODAL↔TSETMC link when a curated structured reconciliation JSON explicitly names the market date. Date proximity, matching dates or factor arithmetic alone never create a CODAL link. Existing output directories are never overwritten.
+
+For an acquisition archive whose CODAL records have not yet been curated, the matrix deliberately reports those event dates as having no explicit structured CODAL link. Review and add a source-hashed reconciliation record before treating a link as supported.
+
+The script is a coverage and review tool, not a new adjustment engine. It does not modify the Event Ledger, accept PA factors, infer the funding source of SC events, compute total return, promote a series or enable production.
