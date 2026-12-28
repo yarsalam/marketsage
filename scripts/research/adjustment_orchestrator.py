@@ -532,6 +532,10 @@ def run(config_path: Path, run_id: str | None = None, resume: bool = False,
             output_fingerprints = {}
             for symbol in symbols:
                 slug = safe_id(symbol["slug"])
+                if (f"tsetmc:{slug}" not in source_dirs or slug not in identity_hashes
+                        or slug in identity_unapproved_slugs):
+                    symbol_states.setdefault(slug, {"state": "BLOCKED_PREREQUISITE"})
+                    continue
                 workspace = run_dir / "adjustment-input" / slug
                 output = run_dir / "adjustment-output" / slug
                 ctx = {
@@ -542,15 +546,28 @@ def run(config_path: Path, run_id: str | None = None, resume: bool = False,
                     "workspace_dir": str(workspace), "output_dir": str(output),
                     "manifest_path": str(manifest_path),
                 }
-                run_stage(manifest, f"reconcile:{slug}", render(reconcile["argv"], ctx),
-                          workspace, root, manifest_path, history,
-                          int(reconcile.get("timeout_seconds", timeout)),
-                          bool(reconcile.get("resume_safe", True)), resume, False)
-                run_stage(manifest, f"adjustment:{slug}", render(adjustment["argv"], ctx),
-                          output, root, manifest_path, history,
-                          int(adjustment.get("timeout_seconds", timeout)),
-                          bool(adjustment.get("resume_safe", True)), resume, False)
+                try:
+                    run_stage(manifest, f"reconcile:{slug}", render(reconcile["argv"], ctx),
+                              workspace, root, manifest_path, history,
+                              int(reconcile.get("timeout_seconds", timeout)),
+                              bool(reconcile.get("resume_safe", True)), resume, False,
+                              fail_run=False)
+                except PipelineError as exc:
+                    symbol_states[slug] = {"state": "BLOCKED_RECONCILIATION", "error": str(exc)}
+                    atomic_json(manifest_path, manifest)
+                    continue
+                try:
+                    run_stage(manifest, f"adjustment:{slug}", render(adjustment["argv"], ctx),
+                              output, root, manifest_path, history,
+                              int(adjustment.get("timeout_seconds", timeout)),
+                              bool(adjustment.get("resume_safe", True)), resume, False,
+                              fail_run=False)
+                except PipelineError as exc:
+                    symbol_states[slug] = {"state": "BLOCKED_ADJUSTMENT", "error": str(exc)}
+                    atomic_json(manifest_path, manifest)
+                    continue
                 output_fingerprints[slug] = fingerprint(output)
+                symbol_states[slug] = {"state": "RESEARCH_OUTPUT_CAPTURED"}
             manifest["adjustment_output_fingerprints"] = output_fingerprints
 
         manifest.update({"adjustment_completed": bool(recalculate), "state": "COMPLETED",
