@@ -57,9 +57,9 @@ class SourceParsingTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             path = Path(tmp) / "a0_history.csv"
             path.write_text(
-                "date,high,low,open,last,volume,close\\n"
-                "20200101,110,90,100,105,1000,102\\n"
-                "20200102,220,190,200,210,2000,205\\n",
+                "date,high,low,open,last,volume,close\n"
+                "20200101,110,90,100,105,1000,102\n"
+                "20200102,220,190,200,210,2000,205\n",
                 encoding="utf-8",
             )
             rows = load_a0(path)
