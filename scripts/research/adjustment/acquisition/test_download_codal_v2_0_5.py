@@ -173,5 +173,56 @@ class ResumeTests(unittest.TestCase):
             self.assertEqual(recovered, [])
 
 
+
+class QuerySelectionTests(unittest.TestCase):
+    def test_selects_only_requested_capital_increase_category(self):
+        args = type("Args", (), {
+            "scope": "corporate-actions",
+            "query_ids": "category-7-capital-increase",
+        })()
+        selected = mod.select_query_plan(args)
+        self.assertEqual(
+            selected,
+            [{"id": "category-7-capital-increase", "Category": "7"}],
+        )
+
+    def test_query_selection_is_deterministic_and_deduplicated(self):
+        args = type("Args", (), {
+            "scope": "corporate-actions",
+            "query_ids": "category-1-dividend-schedule,category-7-capital-increase,category-1-dividend-schedule",
+        })()
+        self.assertEqual(
+            [item["id"] for item in mod.select_query_plan(args)],
+            ["category-7-capital-increase", "category-1-dividend-schedule"],
+        )
+
+    def test_unknown_query_id_is_rejected(self):
+        args = type("Args", (), {
+            "scope": "corporate-actions",
+            "query_ids": "category-99-unknown",
+        })()
+        with self.assertRaisesRegex(ValueError, "Unknown --query-ids"):
+            mod.select_query_plan(args)
+
+    def test_query_ids_cannot_be_combined_with_all_scope(self):
+        args = type("Args", (), {
+            "scope": "all",
+            "query_ids": "category-7-capital-increase",
+        })()
+        with self.assertRaisesRegex(ValueError, "cannot be combined"):
+            mod.select_query_plan(args)
+
+    def test_explicit_query_filter_excludes_old_category_six_letters(self):
+        category_seven = {"_marketSage": {"query_hits": ["category-7-capital-increase"]}}
+        category_six = {"_marketSage": {"query_hits": ["category-6-meetings"]}}
+        selected = {"category-7-capital-increase"}
+        self.assertTrue(mod.letter_matches_query_filter(category_seven, selected))
+        self.assertFalse(mod.letter_matches_query_filter(category_six, selected))
+
+    def test_default_filter_keeps_existing_all_discovered_behavior(self):
+        old_letter = {"_marketSage": {"query_hits": ["category-6-meetings"]}}
+        self.assertTrue(mod.letter_matches_query_filter(old_letter, None))
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)
