@@ -76,6 +76,4 @@
       "--output-dir", "{output_dir}"
     ]
   }
-
-  }
 }
