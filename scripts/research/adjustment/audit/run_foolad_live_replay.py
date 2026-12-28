@@ -47,17 +47,41 @@ def main() -> int:
     with tempfile.TemporaryDirectory(prefix="marketsage-foolad-live-") as temp:
         temp_root = Path(temp)
         capture = temp_root / "tsetmc-capture"
+        probe = [
+            sys.executable, str(downloader),
+            "--symbol", SYMBOL,
+            "--ins-code", INS_CODE,
+            "--probe-only",
+            "--timeout", "8",
+            "--retries", "0",
+            "--pace", "0.25",
+        ]
+        print("LIVE_TSETMC_PROBE=" + json.dumps(probe, ensure_ascii=False), flush=True)
+        probed = subprocess.run(probe, cwd=REPO_ROOT, text=True, capture_output=True,
+                                check=False, timeout=90)
+        if probed.stdout:
+            print("LIVE_TSETMC_PROBE_STDOUT_BEGIN")
+            print(probed.stdout[-8000:])
+            print("LIVE_TSETMC_PROBE_STDOUT_END")
+        if probed.stderr:
+            print("LIVE_TSETMC_PROBE_STDERR_BEGIN")
+            print(probed.stderr[-4000:])
+            print("LIVE_TSETMC_PROBE_STDERR_END")
+        if probed.returncode != 0:
+            raise SystemExit(f"TSETMC endpoint probe failed with exit code {probed.returncode}")
+
         command = [
             sys.executable, str(downloader),
             "--symbol", SYMBOL,
             "--ins-code", INS_CODE,
             "--out", str(capture),
-            "--timeout", "25",
-            "--retries", "2",
+            "--timeout", "20",
+            "--retries", "1",
             "--pace", "0.5",
         ]
-        print("LIVE_TSETMC_COMMAND=" + json.dumps(command, ensure_ascii=False))
-        acquired = subprocess.run(command, cwd=REPO_ROOT, text=True, capture_output=True, check=False)
+        print("LIVE_TSETMC_COMMAND=" + json.dumps(command, ensure_ascii=False), flush=True)
+        acquired = subprocess.run(command, cwd=REPO_ROOT, text=True, capture_output=True,
+                                  check=False, timeout=360)
         if acquired.stdout:
             print("LIVE_TSETMC_STDOUT_BEGIN")
             print(acquired.stdout[-12000:])
