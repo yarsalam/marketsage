@@ -1,0 +1,158 @@
+#!/usr/bin/env python3
+"""Bounded live TSETMC acquisition followed by a research-only Foolad V4 replay.
+
+All downloaded files and generated outputs live in a temporary directory.
+No repository evidence, ledger, or accepted output is overwritten.
+"""
+from __future__ import annotations
+
+import csv
+import json
+import shutil
+import subprocess
+import sys
+import tempfile
+from pathlib import Path
+from typing import Any
+
+REPO_ROOT = Path(__file__).resolve().parents[4]
+EVIDENCE = REPO_ROOT / "data/market-research/iran-equities/adjustment-evidence"
+SYMBOL_DIR = EVIDENCE / "foolad"
+SYMBOL = "فولاد"
+INS_CODE = "46348559193224090"
+
+
+def nested_ins_codes(value: Any):
+    if isinstance(value, dict):
+        for key, item in value.items():
+            if key.lower() == "inscode" and item is not None:
+                yield str(item).strip()
+            yield from nested_ins_codes(item)
+    elif isinstance(value, list):
+        for item in value:
+            yield from nested_ins_codes(item)
+
+
+def read_csv_rows(path: Path) -> list[dict[str, str]]:
+    with path.open("r", encoding="utf-8-sig", newline="") as stream:
+        return list(csv.DictReader(stream))
+
+
+def main() -> int:
+    downloader = REPO_ROOT / "scripts/research/adjustment/acquisition/marketsage_tsetmc_historical_downloader.py"
+    if not downloader.is_file():
+        raise SystemExit(f"Missing downloader: {downloader}")
+
+    with tempfile.TemporaryDirectory(prefix="marketsage-foolad-live-") as temp:
+        temp_root = Path(temp)
+        capture = temp_root / "tsetmc-capture"
+        command = [
+            sys.executable, str(downloader),
+            "--symbol", SYMBOL,
+            "--ins-code", INS_CODE,
+            "--out", str(capture),
+            "--timeout", "25",
+            "--retries", "2",
+            "--pace", "0.5",
+        ]
+        print("LIVE_TSETMC_COMMAND=" + json.dumps(command, ensure_ascii=False))
+        acquired = subprocess.run(command, cwd=REPO_ROOT, text=True, capture_output=True, check=False)
+        if acquired.stdout:
+            print("LIVE_TSETMC_STDOUT_BEGIN")
+            print(acquired.stdout[-12000:])
+            print("LIVE_TSETMC_STDOUT_END")
+        if acquired.stderr:
+            print("LIVE_TSETMC_STDERR_BEGIN")
+            print(acquired.stderr[-6000:])
+            print("LIVE_TSETMC_STDERR_END")
+        if acquired.returncode != 0:
+            raise SystemExit(f"TSETMC acquisition failed with exit code {acquired.returncode}")
+
+        acquisition_manifest = json.loads((capture / "acquisition_manifest.json").read_text(encoding="utf-8"))
+        if acquisition_manifest.get("status") != "COMPLETE":
+            raise SystemExit(f"TSETMC acquisition was not COMPLETE: {acquisition_manifest.get('status')}")
+        cross_checks = acquisition_manifest.get("cross_checks", {})
+        if cross_checks.get("a0_a1_date_set_exact_match") is not True:
+            raise SystemExit(f"A0/A1 date-set cross-check did not pass: {cross_checks}")
+
+        raw = capture / "raw" / "tsetmc"
+        required_files = {
+            "a0": raw / "a0_history.csv",
+            "a1": raw / "a1_history.csv",
+            "daily": raw / "daily_raw.json",
+            "price_adjust": raw / "price_adjust_raw.json",
+            "share_change": raw / "share_change_raw.json",
+            "identity": raw / "identity_raw.json",
+        }
+        missing = [name for name, path in required_files.items() if not path.is_file() or path.stat().st_size == 0]
+        if missing:
+            raise SystemExit(f"Missing/empty downloaded source files: {missing}")
+
+        identity_envelope = json.loads(required_files["identity"].read_text(encoding="utf-8-sig"))
+        captured_ids = set(nested_ins_codes(identity_envelope.get("instrumentIdentity", {})))
+        if INS_CODE not in captured_ids:
+            raise SystemExit(f"Downloaded identity did not contain exact primary insCode {INS_CODE}: {sorted(captured_ids)}")
+
+        staged_symbol = temp_root / "foolad"
+        staged_raw = staged_symbol / "raw" / "tsetmc"
+        staged_raw.mkdir(parents=True)
+        shutil.copy2(SYMBOL_DIR / "identity.json", staged_symbol / "identity.json")
+        shutil.copy2(SYMBOL_DIR / "event-ledger.csv", staged_symbol / "event-ledger.csv")
+        for name in ("a0", "daily", "price_adjust", "share_change"):
+            shutil.copy2(required_files[name], staged_raw / required_files[name].name)
+
+        from marketsage_adjustment_engine_v4.core import build_symbol
+
+        output = staged_symbol / "engine-v4"
+        result = build_symbol(
+            symbol_dir=staged_symbol,
+            a0_file="raw/tsetmc/a0_history.csv",
+            daily_json_file="raw/tsetmc/daily_raw.json",
+            price_adjust_json_file="raw/tsetmc/price_adjust_raw.json",
+            share_change_json_file="raw/tsetmc/share_change_raw.json",
+            ledger_file="event-ledger.csv",
+            output_dir=output,
+        )
+        adjusted_rows = read_csv_rows(output / "adjusted_ohlcv.csv")
+        event_rows = read_csv_rows(output / "event_decisions.csv")
+        manifest = json.loads((output / "manifest.json").read_text(encoding="utf-8"))
+
+        if not adjusted_rows or not event_rows:
+            raise SystemExit("V4 replay did not emit adjusted OHLCV and event decision outputs")
+        if result.get("production_approved") is True or manifest.get("production_approved") is not False:
+            raise SystemExit("Research replay must never mark production_approved=true")
+
+        summary = {
+            "acquisition_status": acquisition_manifest.get("status"),
+            "acquisition_sources": {
+                key: {
+                    "status": value.get("status"),
+                    "rows": value.get("rows", value.get("payload_count")),
+                    "first_date": value.get("first_date"),
+                    "last_date": value.get("last_date"),
+                    "bytes": value.get("decoded_bytes"),
+                }
+                for key, value in acquisition_manifest.get("sources", {}).items()
+            },
+            "a0_a1_cross_checks": cross_checks,
+            "exact_identity_match": INS_CODE in captured_ids,
+            "engine_version": result["engine_version"],
+            "engine_status": result["status"],
+            "production_approved": False,
+            "quality_counts": result["quality_report"]["counts"],
+            "date_coverage": result["quality_report"]["date_coverage"],
+            "blockers": result["quality_report"]["blockers"],
+            "warnings": result["quality_report"]["warnings"],
+            "adjusted_ohlcv_rows": len(adjusted_rows),
+            "event_decision_rows": len(event_rows),
+            "price_adjustment_events": sum(row["event_source"] == "TSETMC_PRICE_ADJUST" for row in event_rows),
+            "share_change_events": sum(row["event_source"] == "TSETMC_SHARE_CHANGE" for row in event_rows),
+            "manifest_sha256": result["manifest_sha256"],
+            "note": "Candidate replay only; existing event ledger is used unchanged; no CODAL legal classification is inferred.",
+        }
+        print("FOOLAD_LIVE_REPLAY_SUMMARY=" + json.dumps(summary, ensure_ascii=False, sort_keys=True))
+        return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
