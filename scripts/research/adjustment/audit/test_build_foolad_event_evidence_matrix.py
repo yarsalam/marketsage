@@ -128,3 +128,32 @@ def test_write_outputs_refuses_overwrite(tmp_path: Path) -> None:
         pass
     else:
         raise AssertionError("existing evidence output must not be overwritten")
+
+
+def test_committed_foolad_sources_cover_all_30_market_dates() -> None:
+    root = MODULE.DEFAULT_EVIDENCE
+    matrix, summary = MODULE.build_matrix(
+        price_adjust_path=root / "raw/tsetmc/foolad_price_adjust_raw.json",
+        share_change_path=root / "raw/tsetmc/foolad_share_change_raw.json",
+        ledger_path=root / "event-ledger.csv",
+        codal_paths=sorted((root / "codal").glob("*.json")),
+    )
+
+    counts = summary["counts"]
+    assert counts["price_adjust_observations"] == 23
+    assert counts["share_change_observations"] == 12
+    assert counts["unique_tsetmc_event_dates"] == 30
+    assert counts["dual_pa_sc_dates"] == 5
+    assert counts["event_ledger_rows"] == 30
+    assert counts["tsetmc_dates_without_ledger_match"] == []
+    assert counts["ledger_dates_without_tsetmc_match"] == []
+    assert counts["explicit_codal_links"] == 1
+    assert counts["events_without_explicit_codal_link"] == 29
+    assert len(matrix) == 30
+    linked = [row for row in matrix if row["codal_record_id"]]
+    assert len(linked) == 1
+    assert linked[0]["event_ledger_id"] == "EV-FOOLAD-2023-03"
+    assert linked[0]["reviewer_decision"] == "PENDING"
+    assert summary["safety"]["event_ledger_modified"] is False
+    assert summary["safety"]["accepted_series_promoted"] is False
+    assert summary["safety"]["production_approved"] is False
