@@ -27,6 +27,35 @@ def digest(path: Path) -> str:
     return hashlib.sha256(path.read_bytes()).hexdigest()
 
 
+class PayloadDetectionTests(unittest.TestCase):
+    def test_detects_pdf_by_signature_even_when_content_type_and_extension_are_wrong(self):
+        result = mod.detect_payload(b"%PDF-1.7\\nbody\\n%%EOF", "image/jpeg")
+        self.assertEqual(result["detected_type"], "pdf")
+        self.assertEqual(result["validation_status"], "PDF_SIGNATURE_AND_EOF")
+
+    def test_detects_jpeg_by_signature_without_relying_on_extension(self):
+        result = mod.detect_payload(b"\\xff\\xd8\\xff\\xe0payload", "application/octet-stream")
+        self.assertEqual(result["detected_type"], "jpeg")
+        self.assertEqual(result["validation_status"], "SIGNATURE_VALID")
+
+    def test_detects_png_by_signature(self):
+        result = mod.detect_payload(b"\\x89PNG\\r\\n\\x1a\\npayload", "application/pdf")
+        self.assertEqual(result["detected_type"], "png")
+        self.assertEqual(result["validation_status"], "SIGNATURE_VALID")
+
+    def test_detects_tiff_by_signature(self):
+        result = mod.detect_payload(b"II*\\x00payload", "")
+        self.assertEqual(result["detected_type"], "tiff")
+        self.assertEqual(result["validation_status"], "SIGNATURE_VALID")
+
+    def test_scanned_pdf_is_still_identified_as_pdf_not_mistaken_for_text(self):
+        # A PDF signature/EOF proves the container, not that it has a text layer.
+        result = mod.detect_payload(b"%PDF-1.4\\n/image-only-pages\\n%%EOF", "application/octet-stream")
+        self.assertEqual(result["detected_type"], "pdf")
+        self.assertEqual(result["validation_status"], "PDF_SIGNATURE_AND_EOF")
+        self.assertNotIn("ocr_status", result)
+
+
 class ResumeTests(unittest.TestCase):
     def _valid_record(self, folder: Path, *, kind="attachment", url="https://www.codal.ir/file?id=x"):
         folder.mkdir(parents=True, exist_ok=True)
