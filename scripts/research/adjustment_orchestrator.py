@@ -383,6 +383,7 @@ def run(config_path: Path, run_id: str | None = None, resume: bool = False,
                   bool(codal.get("resume_safe", True)), resume, dry_run)
 
         source_dirs = {"codal": str(codal_output)}
+        symbol_states = manifest.setdefault("symbol_states", {})
         for symbol in symbols:
             slug = safe_id(symbol["slug"])
             output = run_dir / "sources" / "tsetmc" / slug
@@ -390,12 +391,21 @@ def run(config_path: Path, run_id: str | None = None, resume: bool = False,
             ctx = {**common, "output_dir": str(output), "symbol": symbol["symbol"],
                    "slug": slug, "ins_code": symbol["ins_code"],
                    "symbol_dir": str(evidence / slug)}
-            run_stage(manifest, f"tsetmc:{slug}", render(tsetmc["argv"], ctx), output, root,
-                      manifest_path, history, int(tsetmc.get("timeout_seconds", timeout)),
-                      bool(tsetmc.get("resume_safe", False)), resume, dry_run)
+            try:
+                run_stage(manifest, f"tsetmc:{slug}", render(tsetmc["argv"], ctx), output, root,
+                          manifest_path, history, int(tsetmc.get("timeout_seconds", timeout)),
+                          bool(tsetmc.get("resume_safe", False)), resume, dry_run,
+                          fail_run=False)
+            except PipelineError as exc:
+                symbol_states[slug] = {"state": "BLOCKED_TSETMC_COLLECTION", "error": str(exc)}
+                if not dry_run:
+                    atomic_json(manifest_path, manifest)
+                continue
             source_dirs[f"tsetmc:{slug}"] = str(output)
+            symbol_states.setdefault(slug, {"state": "SOURCES_CAPTURED"})
 
         if dry_run:
+            manifest["symbol_states"] = symbol_states
             manifest["state"] = "DRY_RUN"
             return manifest
 
