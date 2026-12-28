@@ -1,4 +1,5 @@
 import json
+import math
 import re
 from pathlib import Path
 
@@ -23,7 +24,12 @@ def test_codal_registration_and_tsetmc_share_counts_reconcile_exactly():
     assert action["shares_after"] == market["new_shares"] == 800_000_000_000
     assert action["shares_delta"] == market["delta_shares"] == 270_000_000_000
     assert action["shares_after"] - action["shares_before"] == action["shares_delta"]
-    assert market["new_to_old_ratio"] == market["new_shares"] / market["old_shares"]
+    assert math.isclose(
+        market["new_to_old_ratio"],
+        market["new_shares"] / market["old_shares"],
+        rel_tol=1e-12,
+        abs_tol=0.0,
+    )
     assert round(market["increase_percent"]) == action["stated_increase_percent"] == 51
 
 
