@@ -112,7 +112,7 @@ def adapt_approved_factors(
             raise ApprovedFactorAdapterError(f"raw row {index} missing fields: {missing}")
         raw_date = row["date"]
         try:
-            row_date = raw_date if isinstance(raw_date, date) else date.fromisoformat(str(raw_date))
+            row_date = raw_date if type(raw_date) is date else date.fromisoformat(str(raw_date))
         except (TypeError, ValueError):
             raise ApprovedFactorAdapterError(f"raw row {index} has invalid ISO date") from None
         if row_date in seen_dates:
@@ -129,16 +129,34 @@ def adapt_approved_factors(
             values[field] = value
         normalized.append((row_date, dict(row), values))
 
-    output = []
-    for row_date, original, values in sorted(normalized, key=lambda item: item[0]):
-        price_factor = Decimal("1")
-        volume_factor = Decimal("1")
-        for factor in factors:
-            if row_date < factor.effective_date:
-                if factor.factor_kind == "PRICE":
-                    price_factor *= factor.factor
-                else:
-                    volume_factor *= factor.factor
+    # Sweep backwards through trading dates. A factor is active only on rows
+    # strictly before its effective date; this preserves the boundary convention
+    # while reducing work from O(rows * factors) to O(rows + factors).
+    ordered_factors = sorted(
+        factors,
+        key=lambda item: (item.effective_date, item.factor_kind, item.event_id, item.decision_id),
+        reverse=True,
+    )
+    ordered_rows = sorted(normalized, key=lambda item: item[0], reverse=True)
+    output_desc = []
+    price_factor = Decimal("1")
+    volume_factor = Decimal("1")
+    factor_index = 0
+    while factor_index < len(ordered_factors) and ordered_factors[factor_index].effective_date > ordered_rows[0][0]:
+        factor = ordered_factors[factor_index]
+        if factor.factor_kind == "PRICE":
+            price_factor *= factor.factor
+        else:
+            volume_factor *= factor.factor
+        factor_index += 1
+    for row_date, original, values in ordered_rows:
+        while factor_index < len(ordered_factors) and ordered_factors[factor_index].effective_date > row_date:
+            factor = ordered_factors[factor_index]
+            if factor.factor_kind == "PRICE":
+                price_factor *= factor.factor
+            else:
+                volume_factor *= factor.factor
+            factor_index += 1
         adjusted = dict(original)
         adjusted.update({
             "price_adjustment_factor_cumulative": price_factor,
@@ -152,7 +170,8 @@ def adapt_approved_factors(
             "adjustment_policy": "V7_GATE_APPROVED_ONLY",
         })
         adjusted["date"] = row_date.isoformat()
-        output.append(adjusted)
+        output_desc.append(adjusted)
+    output = list(reversed(output_desc))
 
     versions = {item.policy_version for item in factors}
     if len(versions) > 1:
