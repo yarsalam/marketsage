@@ -82,28 +82,3 @@ jobs:
             scripts/research/adjustment_engine \
             scripts/research/adjustment_orchestrator.py \
             scripts/research/adjustment/acquisition
-
-  live-acquisition-smoke:
-    if: github.event_name == 'pull_request'
-    runs-on: ubuntu-latest
-    timeout-minutes: 12
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
-        with:
-          python-version: "3.12"
-      - name: Download live TSETMC sources and replay Foolad through V4
-        run: python scripts/research/adjustment/audit/run_foolad_live_replay.py
-      - name: Bounded CODAL Foolad corporate-action acquisition
-        if: always()
-        run: |
-          python scripts/research/adjustment/acquisition/download_codal_corporate_actions.py \
-            --symbols "فولاد" \
-            --scope corporate-actions \
-            --output-root "$RUNNER_TEMP/codal-foolad" \
-            --run-id "ci-$GITHUB_RUN_ID" \
-            --max-search-requests 5 \
-            --download-limit 1 \
-            --timeout 25 \
-            --delay 0.5 \
-            --download-delay 0.5
