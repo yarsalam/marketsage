@@ -24,6 +24,11 @@ class PipelineError(RuntimeError):
     pass
 
 
+class StageExecutionError(PipelineError):
+    """An individual external stage failed without invalidating run integrity."""
+
+
+
 def now() -> str:
     return datetime.now().astimezone().isoformat(timespec="seconds")
 
@@ -249,7 +254,7 @@ def run_stage(manifest: dict, name: str, argv: list[str], output: Path, root: Pa
         if fail_run:
             manifest.update({"state": "FAILED", "failed_stage": name, "completed_at": now()})
         atomic_json(manifest_path, manifest)
-        raise PipelineError(f"{name} collector failed: {result.get('stderr_tail', result.get('error', ''))}")
+        raise StageExecutionError(f"{name} collector failed: {result.get('stderr_tail', result.get('error', ''))}")
     if not output.is_dir():
         manifest["stages"][name]["status"] = "FAILED"
         manifest["stages"][name]["error"] = f"successful command did not create {output}"
@@ -259,7 +264,7 @@ def run_stage(manifest: dict, name: str, argv: list[str], output: Path, root: Pa
         if fail_run:
             manifest.update({"state": "FAILED", "failed_stage": name, "completed_at": now()})
             atomic_json(manifest_path, manifest)
-        raise PipelineError(f"{name} reported success but did not create {output}")
+        raise StageExecutionError(f"{name} reported success but did not create {output}")
     manifest["stages"][name]["command_sha256"] = command_hash
     manifest["stages"][name]["output_fingerprint"] = fingerprint(output)["sha256"]
     atomic_json(manifest_path, manifest)
@@ -396,7 +401,7 @@ def run(config_path: Path, run_id: str | None = None, resume: bool = False,
                           manifest_path, history, int(tsetmc.get("timeout_seconds", timeout)),
                           bool(tsetmc.get("resume_safe", False)), resume, dry_run,
                           fail_run=False)
-            except PipelineError as exc:
+            except StageExecutionError as exc:
                 symbol_states[slug] = {"state": "BLOCKED_TSETMC_COLLECTION", "error": str(exc)}
                 if not dry_run:
                     atomic_json(manifest_path, manifest)
@@ -552,7 +557,7 @@ def run(config_path: Path, run_id: str | None = None, resume: bool = False,
                               int(reconcile.get("timeout_seconds", timeout)),
                               bool(reconcile.get("resume_safe", True)), resume, False,
                               fail_run=False)
-                except PipelineError as exc:
+                except StageExecutionError as exc:
                     symbol_states[slug] = {"state": "BLOCKED_RECONCILIATION", "error": str(exc)}
                     atomic_json(manifest_path, manifest)
                     continue
@@ -562,7 +567,7 @@ def run(config_path: Path, run_id: str | None = None, resume: bool = False,
                               int(adjustment.get("timeout_seconds", timeout)),
                               bool(adjustment.get("resume_safe", True)), resume, False,
                               fail_run=False)
-                except PipelineError as exc:
+                except StageExecutionError as exc:
                     symbol_states[slug] = {"state": "BLOCKED_ADJUSTMENT", "error": str(exc)}
                     atomic_json(manifest_path, manifest)
                     continue
