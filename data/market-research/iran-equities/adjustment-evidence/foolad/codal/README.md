@@ -10,7 +10,7 @@ This directory contains a structured, reviewable reconciliation record for the M
 
 The original CODAL HTML, raw HTTP report responses, derived PDFs and scanned attachments remain in the owner's retained local acquisition archive. They are **not committed to this public repository**. Their SHA-256 digests and extraction/review status are recorded in the JSON reconciliation record. In particular, raw report responses must not be replaced by derived PDFs: the raw responses include trailing server-error bytes after the PDF EOF marker.
 
-The registration certificate is a one-page image-only PDF. Its contents were visually reviewed; no automated OCR transcript or confidence score is asserted.
+The two-page meeting-minutes attachment and one-page registration-certificate attachment have now been OCR-transcribed page-by-page with Tesseract Persian (`fas`, PSM 11). Mean word-confidence scores were 80.48 and 75.80 for the minutes pages, and 76.33 for the registration certificate page. These are engine confidence estimates, not correctness probabilities. Numeric fields and dates still require human visual verification against the immutable scans; the OCR transcript is not certified. Personal ten-digit identifiers are redacted from the retained local OCR transcript.
 
 ## Review boundary
 
