@@ -94,3 +94,31 @@ def test_non_positive_factor_is_rejected_by_approved_contract():
     with pytest.raises(ValueError, match="positive"):
         ApprovedPriceFactor("evt", Decimal("0"), "d", instrument.identity_hash,
                             "obs", date(2024, 1, 3), ("e",), ("c" * 64,))
+
+
+def test_factor_sweep_is_deterministic_for_unsorted_rows_and_factors():
+    instrument = InstrumentIdentity("فولاد", "46348559193224090")
+    later = _price_gate(instrument, event="evt-later", factor="0.5", effective=date(2024, 1, 4))
+    earlier = _price_gate(instrument, event="evt-earlier", factor="0.2", effective=date(2024, 1, 3))
+    rows = _raw_rows() + [
+        {"date": "2024-01-04", "raw_open": "40", "raw_high": "44",
+         "raw_low": "36", "raw_close": "42", "raw_last": "41", "raw_volume": "30"}
+    ]
+    first = adapt_approved_factors(rows, instrument, [later, earlier], [])
+    second = adapt_approved_factors(list(reversed(rows)), instrument, [earlier, later], [])
+    assert [row["date"] for row in first.rows] == ["2024-01-02", "2024-01-03", "2024-01-04"]
+    assert [row["adjusted_close"] for row in first.rows] == [
+        Decimal("10.5"), Decimal("42"), Decimal("42")
+    ]
+    assert [row["adjusted_close"] for row in first.rows] == [
+        row["adjusted_close"] for row in second.rows
+    ]
+
+
+def test_datetime_input_is_normalized_as_iso_date_not_mixed_with_date():
+    from datetime import datetime
+    instrument = InstrumentIdentity("فولاد", "46348559193224090")
+    rows = _raw_rows()
+    rows[0]["date"] = datetime(2024, 1, 2, 12, 0)
+    result = adapt_approved_factors(rows, instrument, [_price_gate(instrument)], [])
+    assert result.rows[0]["date"] == "2024-01-02"
