@@ -93,6 +93,7 @@ jobs:
       - name: Download live TSETMC sources and replay Foolad through V4
         run: python scripts/research/adjustment/audit/run_foolad_live_replay.py
       - name: Bounded CODAL Foolad corporate-action acquisition
+        if: always()
         run: |
           python scripts/research/adjustment/acquisition/download_codal_corporate_actions.py \
             --symbols "فولاد" \
