@@ -99,3 +99,30 @@ def test_publish_rejects_mutated_artifact(tmp_path):
         stream.write("tampered\\n")
     with pytest.raises(PipelineInputError, match="hash mismatch"):
         publish(SimpleNamespace(input_dir=str(workspace), output_dir=str(tmp_path / "published")))
+
+
+def test_committed_foolad_review_bundle_loads_and_fails_closed_pending_human_review():
+    from pathlib import Path
+    from scripts.research.adjustment_engine.v7_pipeline import build_bundle
+    from marketsage_adjustment_engine_v7.gate import EvidenceGate
+
+    bundle_path = (
+        Path(__file__).resolve().parents[1]
+        / "data/market-research/iran-equities/adjustment-evidence/foolad/v7-review-bundle.json"
+    )
+    bundle, instrument, evidence, observations, events, decisions = build_bundle(
+        bundle_path, "فولاد", "46348559193224090"
+    )
+    assert bundle["status"] == "REVIEW_PACKAGE_READY_APPROVAL_PENDING"
+    assert instrument.identity_hash
+    assert len(evidence) >= 5
+    assert len(observations) == 1
+    assert len(events) == 1
+    assert all(item.outcome.value == "INSUFFICIENT_EVIDENCE" for item in decisions)
+
+    result = EvidenceGate().approve_volume_factor(
+        events[0], observations[0], decisions, evidence
+    )
+    assert result.approved is False
+    assert result.approved_output is None
+    assert any(reason.startswith("NOT_MANUALLY_VERIFIED:") for reason in result.reasons)
