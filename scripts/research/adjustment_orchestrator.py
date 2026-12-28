@@ -453,28 +453,35 @@ def run(config_path: Path, run_id: str | None = None, resume: bool = False,
             adjustment = cfg.get("adjustment", {})
             if not reconcile.get("argv") or not adjustment.get("argv"):
                 manifest.update({"state": "BLOCKED_RECONCILIATION_NOT_CONFIGURED",
-                                 "blocked_reason": "A tested immutable-snapshot reconciler and versioned adjustment command are required. No stale canonical input was used.",
+                                 "blocked_reason": "V7 evidence-gate pipeline and research-artifact publisher are required.",
                                  "completed_at": now()})
                 atomic_json(manifest_path, manifest)
                 append_event(history, {"at": now(), "run_id": run_id, "state": manifest["state"]})
                 return manifest
-            workspace = run_dir / "adjustment-input"
-            output = run_dir / "adjustment-output"
-            ctx = {**common, "evidence_root": str(evidence), "workspace_dir": str(workspace),
-                   "output_dir": str(output), "manifest_path": str(manifest_path)}
-            rec = execute(render(reconcile["argv"], ctx), root, int(reconcile.get("timeout_seconds", timeout)))
-            manifest["stages"]["reconcile"] = rec
-            if rec["status"] != "SUCCEEDED" or not workspace.is_dir():
-                manifest.update({"state": "FAILED_RECONCILIATION", "completed_at": now()})
-                atomic_json(manifest_path, manifest)
-                raise PipelineError("Reconciler failed or did not create the isolated workspace")
-            adj = execute(render(adjustment["argv"], ctx), root, int(adjustment.get("timeout_seconds", timeout)))
-            manifest["stages"]["adjustment"] = adj
-            if adj["status"] != "SUCCEEDED" or not output.is_dir():
-                manifest.update({"state": "FAILED_ADJUSTMENT", "completed_at": now()})
-                atomic_json(manifest_path, manifest)
-                raise PipelineError("Adjustment failed or did not create versioned output")
-            manifest["adjustment_output_fingerprint"] = fingerprint(output)
+
+            output_fingerprints = {}
+            for symbol in symbols:
+                slug = safe_id(symbol["slug"])
+                workspace = run_dir / "adjustment-input" / slug
+                output = run_dir / "adjustment-output" / slug
+                ctx = {
+                    **common, "evidence_root": str(evidence),
+                    "symbol": symbol["symbol"], "slug": slug, "ins_code": symbol["ins_code"],
+                    "bundle_file": str(evidence / slug / "v7-review-bundle.json"),
+                    "raw_csv": str(evidence / slug / "raw" / f"{symbol['symbol']}_raw.csv"),
+                    "workspace_dir": str(workspace), "output_dir": str(output),
+                    "manifest_path": str(manifest_path),
+                }
+                run_stage(manifest, f"reconcile:{slug}", render(reconcile["argv"], ctx),
+                          workspace, root, manifest_path, history,
+                          int(reconcile.get("timeout_seconds", timeout)),
+                          bool(reconcile.get("resume_safe", True)), resume, False)
+                run_stage(manifest, f"adjustment:{slug}", render(adjustment["argv"], ctx),
+                          output, root, manifest_path, history,
+                          int(adjustment.get("timeout_seconds", timeout)),
+                          bool(adjustment.get("resume_safe", True)), resume, False)
+                output_fingerprints[slug] = fingerprint(output)
+            manifest["adjustment_output_fingerprints"] = output_fingerprints
 
         manifest.update({"adjustment_completed": bool(recalculate), "state": "COMPLETED",
                          "completed_at": now()})

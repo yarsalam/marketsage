@@ -45,7 +45,9 @@
     }
   },
   "adjustment_input_files": [
-    "{slug}/event-ledger.csv"
+    "{slug}/event-ledger.csv",
+    "{slug}/v7-review-bundle.json",
+    "{slug}/raw/{symbol}_raw.csv"
   ],
   "record_comparison": [
     {
@@ -56,9 +58,24 @@
     }
   ],
   "reconcile": {
-    "argv": []
+    "resume_safe": true,
+    "argv": [
+      "python3", "scripts/research/adjustment_engine/v7_pipeline.py", "run",
+      "--bundle", "{bundle_file}",
+      "--raw-csv", "{raw_csv}",
+      "--output-dir", "{workspace_dir}",
+      "--symbol", "{symbol}",
+      "--ins-code", "{ins_code}"
+    ]
   },
   "adjustment": {
-    "argv": []
+    "resume_safe": true,
+    "argv": [
+      "python3", "scripts/research/adjustment_engine/v7_pipeline.py", "publish",
+      "--input-dir", "{workspace_dir}",
+      "--output-dir", "{output_dir}"
+    ]
+  }
+
   }
 }
