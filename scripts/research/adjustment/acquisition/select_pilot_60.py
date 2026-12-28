@@ -60,7 +60,11 @@ def _coverage(raw: str) -> tuple[str, ...]:
     return values
 
 
-def load_snapshot(path: Path) -> tuple[list[dict], str, str]:
+def load_snapshot(path: Path, expected_as_of_date: str) -> tuple[list[dict], str, str]:
+    try:
+        expected_date = date.fromisoformat(expected_as_of_date)
+    except ValueError as exc:
+        raise SelectionError("expected_as_of_date must use YYYY-MM-DD") from exc
     payload = path.read_bytes()
     digest = hashlib.sha256(payload).hexdigest()
     rows: list[dict] = []
@@ -109,6 +113,11 @@ def load_snapshot(path: Path) -> tuple[list[dict], str, str]:
     snapshots = {r["_as_of"] for r in rows}
     if len(snapshots) != 1:
         raise SelectionError("mixed as_of_date values; one coherent snapshot is required")
+    if next(iter(snapshots)) != expected_date:
+        raise SelectionError(
+            f"snapshot date {next(iter(snapshots)).isoformat()} does not match required "
+            f"as_of_date {expected_date.isoformat()}"
+        )
     if len({r["ins_code"] for r in rows}) != len(rows):
         raise SelectionError("duplicate ins_code")
     if len({r["isin"] for r in rows}) != len(rows):
@@ -215,9 +224,11 @@ def select_pilot(rows: list[dict], as_of_date: str, source_sha256: str) -> dict:
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--input", type=Path, required=True, help="Enriched single-snapshot CSV")
+    parser.add_argument("--expected-as-of-date", required=True,
+                        help="Exact date of the validated source snapshot (YYYY-MM-DD)")
     parser.add_argument("--output-json", type=Path, required=True)
     args = parser.parse_args()
-    rows, as_of, digest = load_snapshot(args.input)
+    rows, as_of, digest = load_snapshot(args.input, args.expected_as_of_date)
     result = select_pilot(rows, as_of, digest)
     args.output_json.parent.mkdir(parents=True, exist_ok=True)
     args.output_json.write_text(json.dumps(result, ensure_ascii=False, indent=2, sort_keys=True) + "\n",
