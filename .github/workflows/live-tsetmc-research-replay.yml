@@ -1,0 +1,57 @@
+name: MarketSage live TSETMC research replay
+
+on:
+  push:
+    branches:
+      - research/orchestrator-resume-integrity-20261228
+    paths:
+      - ".github/workflows/live-tsetmc-research-replay.yml"
+      - "scripts/research/adjustment/audit/run_foolad_live_replay.py"
+      - "scripts/research/adjustment/acquisition/marketsage_tsetmc_historical_downloader.py"
+      - "scripts/research/adjustment/acquisition/build_tsetmc_candidate_universe.py"
+      - "marketsage_adjustment_engine_v4/**"
+      - "data/market-research/iran-equities/adjustment-evidence/foolad/identity.json"
+      - "data/market-research/iran-equities/adjustment-evidence/foolad/event-ledger.csv"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: marketsage-live-tsetmc-research
+  cancel-in-progress: false
+
+jobs:
+  live-research-replay:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.12"
+
+      - name: Build reproducible TSETMC ordinary-share candidate catalog
+        run: |
+          python scripts/research/adjustment/acquisition/build_tsetmc_candidate_universe.py \
+            --input data/market-research/iran-equities/adjustment-evidence/_shared/tse_client_validation/node-cache/instruments.csv \
+            --output-csv "$RUNNER_TEMP/tsetmc-candidate-universe.csv" \
+            --summary-json "$RUNNER_TEMP/tsetmc-candidate-universe-summary.json"
+
+      - name: Download live TSETMC data and run research-only adjustment replay
+        run: |
+          python scripts/research/adjustment/audit/run_foolad_live_replay.py \
+            --keep-output "$RUNNER_TEMP/foolad-live-research-replay"
+
+      - name: Retain raw capture, adjusted research series, and universe snapshot
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: marketsage-tsetmc-research-${{ github.run_id }}
+          path: |
+            ${{ runner.temp }}/foolad-live-research-replay
+            ${{ runner.temp }}/tsetmc-candidate-universe.csv
+            ${{ runner.temp }}/tsetmc-candidate-universe-summary.json
+          if-no-files-found: error
+          retention-days: 14
