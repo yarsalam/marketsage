@@ -6,7 +6,7 @@ Raw/unapproved decisions are deliberately not accepted by this module.
 from __future__ import annotations
 
 from dataclasses import dataclass
-from datetime import date
+from datetime import date, datetime
 from decimal import Decimal
 from typing import Iterable, Mapping, Any
 
@@ -112,7 +112,7 @@ def adapt_approved_factors(
             raise ApprovedFactorAdapterError(f"raw row {index} missing fields: {missing}")
         raw_date = row["date"]
         try:
-            row_date = raw_date if type(raw_date) is date else date.fromisoformat(str(raw_date))
+            row_date = (raw_date.date() if isinstance(raw_date, datetime) else raw_date) if isinstance(raw_date, date) else date.fromisoformat(str(raw_date))
         except (TypeError, ValueError):
             raise ApprovedFactorAdapterError(f"raw row {index} has invalid ISO date") from None
         if row_date in seen_dates:
