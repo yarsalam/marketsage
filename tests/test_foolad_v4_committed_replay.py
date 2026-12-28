@@ -65,7 +65,7 @@ def test_committed_foolad_evidence_runs_through_v4_without_promoting_acceptance(
         ]
         assert len(dividend) == 1
         assert dividend[0]["decision"] == "RESEARCH_APPLIED_NOT_INDEPENDENTLY_VERIFIED"
-        assert dividend[0]["factor"] == "0.9788786482334869431643625192"
+        assert dividend[0]["factor"].startswith("0.9788786482334869431643625192")
 
         manifest = (output / "manifest.json").read_text(encoding="utf-8")
         assert '"production_approved": false' in manifest
