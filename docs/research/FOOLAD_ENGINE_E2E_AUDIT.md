@@ -1,0 +1,73 @@
+# Foolad adjustment engine — end-to-end audit
+
+Audit date: 2026-12-28  
+Audited base: `95277d8466a881705928824d7cf724c130ce2551`  
+Working branch: `research/foolad-adjustment-e2e`  
+Scope: research-only; no production approval or automatic publication.
+
+## Executive finding
+
+The repository has working acquisition components, several adjustment/review implementations, an evidence ledger, and historical adjusted outputs. It does **not** yet demonstrate one configured, tested end-to-end pipeline that acquires fresh TSETMC/CODAL data, reconciles the evidence, calculates an accepted adjusted OHLCV series, and validates that output against a controlled reference.
+
+The current Foolad orchestrator configuration intentionally leaves both `reconcile.argv` and `adjustment.argv` empty. When source changes require recalculation, the orchestrator correctly stops with `BLOCKED_RECONCILIATION_NOT_CONFIGURED`; it does not silently reuse a stale output. This fail-closed behavior must be retained until a tested reconciler and engine command are connected.
+
+## Verified repository facts
+
+### Acquisition
+
+`scripts/research/adjustment/acquisition/marketsage_tsetmc_historical_downloader.py` is an acquisition-only downloader. Its declared outputs include TSETMC A0/A1 chart histories, daily closing-price JSON, PA and SC feeds, instrument identity and last-possible-trading-day data. It preserves raw transport bodies and decoded payloads with metadata/hashes. Its own module documentation explicitly says it does not calculate factors, merge PA/SC events, build a legal event ledger, or approve data.
+
+The CODAL collector is `scripts/research/adjustment/acquisition/download_codal_corporate_actions.py`. The orchestrator invokes it independently from the TSETMC downloader and fingerprints the resulting snapshots.
+
+### Orchestration
+
+`scripts/research/adjustment_orchestrator.py` provides run locking, immutable source fingerprints, semantic daily-record comparison, identity fingerprinting, review-approval checks, recalculation planning, and versioned run manifests. It runs CODAL and TSETMC acquisition stages, but the committed Foolad config currently has empty reconciliation and adjustment commands. A changed input therefore blocks before calculation.
+
+The existing orchestrator tests are run by the current CI analysis job and passed on the audited base commit.
+
+### Adjustment implementations
+
+- `marketsage_adjustment_engine_v4` is the strongest tracked OHLCV research candidate found in this audit. It takes explicit A0, daily JSON, PA JSON, SC JSON and ledger inputs; writes into a new output directory; preserves input hashes; audits A0/JSON discrepancies and non-trading observations; and refuses to overwrite an existing output.
+- V4 treats a unique positive TSETMC PA ratio as a **research-only** price factor. A date match to a ledger row is diagnostic, not proof that the PA observation and issuer event are the same economic event. Its output status is `RESEARCH_REVIEW_REQUIRED_NOT_PRODUCTION_APPROVED`.
+- V4 treats SC as a volume-basis input only and explicitly does not infer paid/free/mixed capital classification from share-count changes. This is safer than silently treating every SC-only event as a free capital increase, but it does not itself solve the event-economics problem.
+- `marketsage_adjustment_engine_v5` validates explicitly linked PA/SC cases and reconstructs selected theoretical ex-right prices; it is a validator, not a series calculator.
+- V6 is a candidate scanner/review-decision workflow. V7 is a fail-closed evidence/decision gate. V7 documentation explicitly says it is not an adjusted OHLCV, normalized-volume, or total-return engine.
+- The older V2 implementation is not selected as canonical; it has weaker source/reconciliation controls than V4.
+
+### Existing Foolad evidence and outputs
+
+The tracked evidence contains the exact primary InsCode `46348559193224090`, raw daily/PA/SC snapshots, an event ledger, official-chart captures, TSE Client comparison files, and historical derived output.
+
+The tracked historical derived manifest identifies engine version `1.0`, 4,269 daily rows, 23 PA records, 30 forward events and 7 SC-only events. It does not identify the currently audited V4 implementation and must not be presented as a fresh V4 replay.
+
+The current acceptance JSON is provisional and retains a high-severity CODAL funding-source blocker and a total-return blocker. It also contains historical verification summaries that need reconciliation against the later acceptance-review artifacts before any release claim. A `READY` ledger status or a good provider-comparison metric is not, by itself, legal/economic verification.
+
+### CI coverage and baseline status
+
+On the audited base commit, GitHub Actions run `52261458349` showed:
+- analysis job: passed, including orchestrator tests;
+- admin workspace: passed;
+- CI automation helper tests: passed;
+- user frontend: failed TypeScript build because `AuthContextType` has no `refreshSession` property used by `src/app/auth/login/page.tsx`;
+- user backend: build passed, but Jest failed to compile `markets.service.spec.ts` because the test calls four methods not implemented on `MarketsService`;
+- the overall CI run failed.
+
+The current main CI workflow does not run the V4, V5, V6 and V7 adjustment test suites. Their presence in the repository is not evidence that they pass in CI.
+
+## Local-only evidence boundary
+
+The previous local Git status showed untracked evidence and output directories, including `foolad/engine-v2` through `engine-v6`, local run artifacts, raw A0/A1 files and event-ledger consolidation review outputs. These paths are not present in the audited GitHub tree at this commit. This GitHub-side audit cannot inspect or execute those local-only files. They must not be overwritten or treated as reviewed until their exact contents are made available in a controlled way.
+
+## Required work before asking for a local pull/test
+
+1. Put all tracked adjustment unit/regression suites into CI so failures are visible on the working branch.
+2. Run the V4 pipeline against a frozen, hash-identified Foolad fixture from the committed evidence; compare output row counts, date coverage, raw OHLCV, factor boundaries, PA/SC decisions, quarantine counts and output hashes.
+3. Reconcile V4's exact-date ledger diagnostic with the canonical event ledger and explicit event/source links. Do not equate date overlap with event identity.
+4. Connect the orchestrator to a tested reconciliation command and a versioned adjustment command only after their input/output contracts are explicit. Keep the current fail-closed block until then.
+5. Add regression cases for the Foolad 2026 dividend, the SC-only capital events, duplicate/reciprocal PA rows, missing or revised source rows, identity mismatch, non-trading/stale observations, and immutable-output behavior.
+6. Validate the candidate series against the same frozen reference definition, field, anchor, date set, units and rounding policy. Explain residuals; do not rely on a single median-error statistic.
+7. Only then create a reviewable PR/commit and provide the owner with a precise pull and local smoke-test procedure.
+
+## Release boundary
+
+This work remains research-only. Do not enable a scheduler, auto-approve ledger events, publish adjusted data as accepted, activate investment outputs, or claim total-return validity as part of this audit.
