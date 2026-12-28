@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import argparse
+import csv
 import hashlib
 import json
 import os
@@ -115,21 +116,57 @@ def run_lock(path: Path):
             pass
 
 
+def _load_symbol_universe(config: dict, config_path: Path) -> list[dict]:
+    inline = config.get("symbols")
+    source = config.get("symbols_file")
+    if inline and source:
+        raise PipelineError("Use either symbols or symbols_file, not both")
+    if source:
+        path = Path(source)
+        if not path.is_absolute():
+            path = config_path.parent / path
+        try:
+            with path.open("r", encoding="utf-8-sig", newline="") as stream:
+                reader = csv.DictReader(stream)
+                required = {"symbol", "slug", "ins_code"}
+                if not reader.fieldnames or not required.issubset(set(reader.fieldnames)):
+                    raise PipelineError(
+                        "symbols_file must be CSV with symbol,slug,ins_code columns"
+                    )
+                symbols = [
+                    {key: (row.get(key) or "").strip() for key in required}
+                    for row in reader
+                    if any((row.get(key) or "").strip() for key in required)
+                ]
+        except OSError as exc:
+            raise PipelineError(f"Cannot read symbols_file {path}: {exc}") from exc
+    else:
+        symbols = inline or []
+    if not isinstance(symbols, list) or not symbols:
+        raise PipelineError("Invalid config schema or empty symbol universe")
+    return symbols
+
+
 def read_config(path: Path) -> dict:
     try:
         cfg = json.loads(path.read_text(encoding="utf-8"))
     except (OSError, json.JSONDecodeError) as exc:
         raise PipelineError(f"Cannot read config: {exc}") from exc
-    if cfg.get("schema_version") != SCHEMA or not cfg.get("symbols"):
-        raise PipelineError("Invalid config schema or empty symbol list")
-    slugs = set()
+    if cfg.get("schema_version") != SCHEMA:
+        raise PipelineError("Invalid config schema")
+    cfg["symbols"] = _load_symbol_universe(cfg, path.resolve())
+    slugs, ins_codes = set(), set()
     for symbol in cfg["symbols"]:
-        if any(not str(symbol.get(k, "")).strip() for k in ("symbol", "slug", "ins_code")):
-            raise PipelineError("Each symbol needs symbol, slug and ins_code")
+        if any(not isinstance(symbol.get(k), str) or not symbol[k].strip()
+               for k in ("symbol", "slug", "ins_code")):
+            raise PipelineError("Each symbol needs non-empty symbol, slug and ins_code strings")
         safe_id(symbol["slug"])
         if symbol["slug"] in slugs:
             raise PipelineError(f"Duplicate symbol slug: {symbol['slug']}")
+        if symbol["ins_code"] in ins_codes:
+            raise PipelineError(f"Duplicate instrument code: {symbol['ins_code']}")
         slugs.add(symbol["slug"])
+        ins_codes.add(symbol["ins_code"])
     for name in ("codal", "tsetmc"):
         if not cfg.get("collectors", {}).get(name, {}).get("argv"):
             raise PipelineError(f"collectors.{name}.argv is required")
