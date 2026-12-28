@@ -66,6 +66,7 @@ jobs:
             marketsage_adjustment_engine_v4/tests \
             scripts/research/adjustment/audit/test_run_foolad_live_replay.py \
             scripts/research/adjustment/audit/test_build_foolad_event_evidence_matrix.py \
+            scripts/research/adjustment/audit/test_replay_foolad_capture.py \
             tests/test_foolad_v4_committed_replay.py \
             tests/test_foolad_codal_event_reconciliation.py \
             scripts/research/adjustment/acquisition/test_tsetmc_historical_downloader.py \
