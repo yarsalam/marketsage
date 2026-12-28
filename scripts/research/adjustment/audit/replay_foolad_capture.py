@@ -75,7 +75,7 @@ def safe_extract_tar(archive: Path, destination: Path) -> None:
 def locate_capture_root(root: Path) -> tuple[Path, Path]:
     """Return (capture root, symbol root) from retained replay layout."""
     candidates = [root]
-    candidates.extend(path.parent for path in root.rglob("acquisition_manifest.json"))
+    candidates.extend(path.parent.parent for path in root.rglob("acquisition_manifest.json"))
     for capture in candidates:
         manifest = capture / "tsetmc-capture" / "acquisition_manifest.json"
         raw = capture / "tsetmc-capture" / "raw" / "tsetmc"
