@@ -53,7 +53,7 @@ On the audited base commit, GitHub Actions run `52261458349` showed:
 - user backend: build passed, but Jest failed to compile `markets.service.spec.ts` because the test calls four methods not implemented on `MarketsService`;
 - the overall CI run failed.
 
-The current main CI workflow did not run the V4, V5, V6 and V7 adjustment test suites. This branch adds a dedicated regression workflow. On commit `e989674`, 95 tests passed, including the committed-data Foolad V4 replay, the headered A0 CSV parser test, and the TSETMC bounded-probe regression; the package compile step also passed. The CODAL collector's two existing v2.0.5 regression suites have now been added to the same workflow and are awaiting the next CI result. Live TSETMC and CODAL acquisition from GitHub-hosted runners is blocked by DNS resolution failure.
+The current main CI workflow did not run the V4, V5, V6 and V7 adjustment test suites. This branch adds a dedicated regression workflow. On commit `f6bf4fb`, 110 tests passed, including the committed-data Foolad V4 replay, the headered A0 CSV parser test, the TSETMC bounded-probe regression, and both CODAL v2.0.5 regression suites; the adjustment/acquisition package compile step also passed. Live TSETMC and CODAL acquisition from GitHub-hosted runners is blocked by DNS resolution failure.
 
 ## Local-only evidence boundary
 
