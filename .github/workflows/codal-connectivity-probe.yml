@@ -1,4 +1,5 @@
 name: CODAL connectivity diagnostics
+# Probe runner reachability before attempting bulk acquisition.
 
 on:
   push:
