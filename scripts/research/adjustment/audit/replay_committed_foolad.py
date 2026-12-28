@@ -52,6 +52,7 @@ def replay(output_dir: Path) -> dict:
     if output_dir.exists():
         raise FileExistsError(f"refusing to overwrite output directory: {output_dir}")
     output_dir.parent.mkdir(parents=True, exist_ok=True)
+    output_dir.mkdir(parents=True, exist_ok=False)
 
     with tempfile.TemporaryDirectory(prefix=".ci-v4-committed-replay-", dir=SYMBOL_DIR) as temp:
         engine_output = Path(temp) / "engine-v4"
