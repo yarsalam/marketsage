@@ -74,7 +74,7 @@ If the previous CODAL run paused at the global request budget while processing c
 ```bash
 cd "$HOME/projects/marketsage"
 
-CODAL_OUT="$(find "$HOME/tmp" -maxdepth 1 -type d -name 'marketsage-codal-foolad-local-*' -printf '%T@ %p\\n' 2>/dev/null | sort -nr | head -n1 | cut -d' ' -f2-)"
+CODAL_OUT="$(find "$HOME/tmp" -maxdepth 1 -type d -name 'marketsage-codal-foolad-local-*' -printf '%T@ %p\n' 2>/dev/null | sort -nr | head -n1 | cut -d' ' -f2-)"
 if [ -z "$CODAL_OUT" ]; then
   echo "ERROR: previous CODAL output directory not found; do not start a new run blindly."
   exit 1
