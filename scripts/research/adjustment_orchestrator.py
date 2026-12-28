@@ -402,7 +402,7 @@ def run(config_path: Path, run_id: str | None = None, resume: bool = False,
                     atomic_json(manifest_path, manifest)
                 continue
             source_dirs[f"tsetmc:{slug}"] = str(output)
-            symbol_states.setdefault(slug, {"state": "SOURCES_CAPTURED"})
+            symbol_states[slug] = {"state": "SOURCES_CAPTURED"}
 
         if dry_run:
             manifest["symbol_states"] = symbol_states
