@@ -118,3 +118,41 @@ The retained archive contains TSETMC raw payloads and the staged Event Ledger, b
 ### Disposition
 
 This run is materially cleaner than the prior ephemeral replay: the earlier three data-quality warnings are absent, all 4,296 daily trading rows reconcile exactly between A0 and JSON, and the complete artifact set is retained for audit. It still remains `RESEARCH_REVIEW_REQUIRED_NOT_PRODUCTION_APPROVED`. No event is newly accepted, no Event Ledger row is promoted, no production or scheduler approval is granted, and PR #89 remains unmerged.
+
+
+## First retained live CODAL sample — 2026-12-28
+
+A bounded local CODAL acquisition archive was received and inspected. The run is intentionally incomplete: it reached the global five-search-request budget while processing only the first query-plan item, `category-6-meetings` (pages 1–5 of 135 reported results; 100 unique letters discovered). It downloaded one letter, tracing number `1003037`; a second record (`1051356`) has metadata only. The run status is `PAUSED_REQUEST_BUDGET`, not acquisition completion. Categories 7, 2 and the dividend queries have not yet been searched in this invocation.
+
+### Letter 1003037 — capital increase decision
+
+The CODAL record identifies Foolad / فولاد مبارکه اصفهان and is titled `تصمیمات مجمع عمومی فوق العاده دوره ۱۲ ماهه منتهی به ۱۴۰۱/۱۲/۲۹`. Its publication and extraordinary-meeting date are both 1401/12/24 (2023-03-15). The machine-readable `Decision.html` says the displayed information matches the signed information; the derived two-page report PDF also has a native selectable text layer.
+
+The capital-increase table in the HTML records:
+- Previously registered capital: 530,000,000 million IRR, represented by 530,000,000,000 shares at 1,000 IRR nominal value.
+- Approved increase: 270,000,000 million IRR, exactly 51% as stated by CODAL.
+- Entire funding source: retained earnings (سود انباشته), 270,000,000 million IRR.
+- Cash/receivables, reserves, revaluation surplus, share premium and cash contribution with pre-emptive-right waiver: zero.
+- The resolution is marked قطعی. The text says the increase was to be registered with the Companies Registration Authority by the time of the FY 1401 ordinary AGM; this is a stated timetable, not proof of the actual legal registration date.
+
+### Cross-check against the retained TSETMC replay
+
+The same retained TSETMC archive contains one SC observation at dEven 2023-03-19 (Jalali 1401/12/28): old shares 530,000,000,000 and new shares 800,000,000,000. The increase is exactly 270,000,000,000 shares; the implied ratio is 800/530 = 1.5094339623, or 50.9434%, which rounds to the CODAL-stated 51%. The existing Event Ledger has `EV-FOOLAD-2023-03` on that exact TSETMC date as a capital-increase row. This is strong independent numerical and event-kind corroboration for linking CODAL letter 1003037 to the 2023-03-19 SC observation; the four-day gap between the meeting date and TSETMC dEven is retained rather than collapsed.
+
+This cross-check does **not** establish the legal registration date, prove that all relevant eligibility/entitlement conditions are known, or independently justify changing the Event Ledger review status. The V4 replay still applies SC factors to volume basis only and does not infer paid/free/mixed treatment from the share ratio. Keep the candidate link in research review until the actual registration notice or another authoritative legal record is acquired and reviewed.
+
+### Media and extraction findings
+
+- `Decision.html`: valid HTML; the capital-increase table is structured in the source markup and contains the values above.
+- Derived `seo-codal-report.pdf`: two pages; native text extraction succeeded. Its raw HTTP response had 5,778 bytes of ASP.NET server-error content after the PDF EOF marker. The collector retained the full raw response and a separately hashed derived PDF ending at the PDF EOF; do not discard or overwrite the raw response.
+- Attachment `صورتجلسه مجمع عمومی فوق العاده-14011224.pdf`: two-page PDF, valid signature/EOF, but `pdftotext` returned no usable text. It is an image-only/scanned document and requires OCR. No OCR transcription or OCR confidence is claimed from this inspection.
+- The attachment-index HTML confirms the attachment title and added date 1401/12/24 10:40.
+
+Relevant source hashes from the acquisition manifest:
+- Raw report response: `2736c7b3e9c635a8bc171959a6fac246552d412f44628979c50e8ac18aa2c2b3`.
+- Derived report PDF: `b97e3821fa007da9589a7ce1915fde8e62d7a9017e4efeff35933efcb7bf021c`.
+- Scanned meeting-minutes attachment: `343341a1a3ad9ad3633b383f3cadc13cfda018ec1087a4aa5a0fdec07fa74c13`.
+
+### Disposition
+
+This is the first CODAL document in the retained live workflow that independently corroborates a Foolad SC capital event's type, funding source, amount and rounded ratio. It materially improves the evidence for the 2023-03-19 share-count change, but does not close legal-registration verification or the OCR pipeline gap. No Event Ledger row is promoted, no production approval is granted, and PR #89 remains unmerged.
