@@ -139,7 +139,7 @@ The capital-increase table in the HTML records:
 
 The same retained TSETMC archive contains one SC observation at dEven 2023-03-19 (Jalali 1401/12/28): old shares 530,000,000,000 and new shares 800,000,000,000. The increase is exactly 270,000,000,000 shares; the implied ratio is 800/530 = 1.5094339623, or 50.9434%, which rounds to the CODAL-stated 51%. The existing Event Ledger has `EV-FOOLAD-2023-03` on that exact TSETMC date as a capital-increase row. This is strong independent numerical and event-kind corroboration for linking CODAL letter 1003037 to the 2023-03-19 SC observation; the four-day gap between the meeting date and TSETMC dEven is retained rather than collapsed.
 
-This cross-check does **not** establish the legal registration date, prove that all relevant eligibility/entitlement conditions are known, or independently justify changing the Event Ledger review status. The V4 replay still applies SC factors to volume basis only and does not infer paid/free/mixed treatment from the share ratio. Keep the candidate link in research review until the actual registration notice or another authoritative legal record is acquired and reviewed.
+This cross-check does **not** establish the legal registration date, prove that all relevant eligibility/entitlement conditions are known, or independently justify changing the Event Ledger review status. The V4 replay still applies SC factors to volume basis only and does not infer paid/free/mixed treatment from the share ratio. The category-7 acquisition subsequently located registration notice 1004878. Its CODAL Decision.html states that registration occurred on 1401/12/25 (2023-03-16), and the attached Isfahan Companies Registration certificate visually corroborates the registered capital and share count. Keep the candidate link in research review pending explicit event-link review; do not collapse the meeting date, legal registration date and TSETMC dEven.
 
 ### Media and extraction findings
 
@@ -173,3 +173,55 @@ A focused local resume procedure was added to `FOOLAD_LOCAL_SMOKE.md`. GitHub Ac
 ### CODAL resume limit correction
 
 Code review found that verified cached downloads were consuming the per-run download limit on resume. The limit now counts only letters that produce at least one new download attempt, so cached records cannot starve later category-7 discoveries. Two additional regression tests cover this behavior. GitHub Actions run `52289313919` for code-bearing commit `27c73ae2a9cad7a98d950a660f51dda78d685ea3` completed successfully; both the regression suite and compile step passed. A later documentation-only head is pending its own workflow run.
+
+
+## CODAL category-7 completion and legal registration evidence — 2026-12-28
+
+A second local CODAL archive was received after resuming the same checkpoint with the focused query `category-7-capital-increase`. The archive manifest reports:
+
+- Status: `COMPLETED`.
+- Focused query: category 7 only.
+- Search requests in this invocation: 4 (within the configured maximum of 5).
+- Category-7 result count: 62; pages 1–4 were all completed, with the last page containing 2 records.
+- 162 unique letters are present in the combined checkpoint (100 category-6 records and 62 category-7 records).
+- Five letters had new download attempts in this invocation; the manifest's `letters_with_new_download_attempts_this_invocation` is 5.
+- The previous category-6 query remains incomplete at page 5 of 135; that does not prevent category 7 itself from being complete.
+
+### Letter 1004878 — registration notice
+
+The newly acquired CODAL record is for فولاد / شرکت فولاد مبارکه اصفهان:
+
+- Tracing number: `1004878`.
+- Title: `آگهی ثبت افزایش سرمایه`.
+- CODAL publish/send date: 1401/12/25 10:08:15.
+- The machine-readable `Decision.html` states that, under the extraordinary general meeting resolution dated 1401/12/24 and permit `DPM-IOP-01A-228` dated 1401/12/10, the company's capital increased from 530,000,000 million IRR to 800,000,000 million IRR.
+- The same HTML explicitly states that the increase was registered with the Companies Registration Authority on 1401/12/25.
+- The recorded increase is 270,000,000 million IRR from retained earnings.
+- The attached one-page PDF is a scanned Isfahan Companies Registration certificate. Visual inspection (not automated OCR) shows registration number 7841, the company identity, the 530,000 billion IRR → 800,000 billion IRR capital change, and 800,000,000,000 ordinary registered shares of 1,000 IRR nominal value. The scan is image-only: `pdftotext` returns no usable text. No OCR transcript or confidence score is claimed.
+
+The registered share-count movement is therefore 530,000,000,000 → 800,000,000,000, an increase of 270,000,000,000 shares. This exactly matches the SC share counts already present in the retained TSETMC replay. The implied new/old ratio is 800/530 = 1.5094339623, corresponding to +50.9434%, which rounds to the CODAL-stated 51%.
+
+### Keep the three dates distinct
+
+| Milestone | Jalali date | Gregorian date | Evidence meaning |
+|---|---:|---:|---|
+| Extraordinary general meeting | 1401/12/24 | 2023-03-15 | Resolution date in CODAL |
+| Legal registration | 1401/12/25 | 2023-03-16 | Explicit date in CODAL Decision.html; supported by attached registration certificate |
+| TSETMC SC dEven | 1401/12/28 | 2023-03-19 | TSETMC share-change effective observation |
+
+The registration date is now supported by a specific CODAL registration notice; the earlier statement that legal registration was unverified is superseded. The TSETMC dEven remains three calendar days after the legal registration date and four calendar days after the meeting date. These dates must remain separate fields. Their proximity and exact share-count agreement support linking the CODAL notice to the TSETMC SC observation, but the event-link decision should remain explicit and reviewable rather than being inferred solely from date proximity.
+
+### Integrity and media validation
+
+For tracing number 1004878:
+
+- Attachment: `آگهی_ثبت_افزایش_سرمایه_اسفند_1401.pdf`, 213,990 bytes, one page, PDF signature and EOF valid; SHA-256 `d994abb7b6c8f90f3e374c59d2027bc2b0fb13eb1c54ec9a0606af5abb9bd7e6`.
+- `Decision.html`: SHA-256 `a916ff05e41d77b1bec771abb5644be325a04d78b455afe92b1fef527311babb`.
+- Raw report response: SHA-256 `db1f79c1f7c0ae2582102da6714b529ed94b2728d262ebcab07c7a1fb4be254a`. It contains a PDF candidate followed by 5,779 bytes of server-error content; the collector preserved the raw response.
+- Derived report PDF: SHA-256 `b7793f492a765ca6ce2432d6f458517862406d864e382e9d5c5fdd965214ea66`. The report PDF is not the registration certificate; the separate attachment above is the relevant scanned registry document.
+
+The HTML and attachment are preserved separately. The raw report response must not be discarded or replaced by its derived PDF.
+
+### Disposition and remaining gates
+
+This materially closes the narrow legal-registration-date evidence gap for the 2023-03 capital increase. It does not implement OCR, automatically approve the Event Ledger link, or validate the economics of all other SC events. No Event Ledger row is promoted, no production approval or scheduler activation is granted, and PR #89 remains draft and unmerged. Next work is to record this source-backed three-date reconciliation in a reviewable evidence structure, implement page-level PDF text-layer detection/OCR with provenance, and continue the independent PA/SC event-economics review.
