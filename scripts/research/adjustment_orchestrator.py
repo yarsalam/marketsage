@@ -206,7 +206,7 @@ def command_fingerprint(argv: list[str]) -> str:
 
 def run_stage(manifest: dict, name: str, argv: list[str], output: Path, root: Path,
               manifest_path: Path, history: Path, timeout: int, resume_safe: bool,
-              resume: bool, dry: bool) -> None:
+              resume: bool, dry: bool, fail_run: bool = True) -> None:
     previous = manifest.setdefault("stages", {}).get(name)
     command_hash = command_fingerprint(argv)
     if previous and previous.get("status") == "SUCCEEDED":
@@ -246,7 +246,8 @@ def run_stage(manifest: dict, name: str, argv: list[str], output: Path, root: Pa
         atomic_json(manifest_path, manifest)
         append_event(history, {"at": now(), "run_id": manifest["run_id"],
                                "stage": name, "state": result["status"]})
-        manifest.update({"state": "FAILED", "failed_stage": name, "completed_at": now()})
+        if fail_run:
+            manifest.update({"state": "FAILED", "failed_stage": name, "completed_at": now()})
         atomic_json(manifest_path, manifest)
         raise PipelineError(f"{name} collector failed: {result.get('stderr_tail', result.get('error', ''))}")
     if not output.is_dir():
