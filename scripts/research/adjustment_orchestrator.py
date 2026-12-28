@@ -326,6 +326,27 @@ def compare_records(old_path: Path | None, new_path: Path, rule: dict) -> dict:
             "added": added, "removed": removed, "modified": modified}
 
 
+def symbol_recalculation_plan(symbols: list[dict], source_changes: dict,
+                               input_changes: dict, identity_changes: dict,
+                               codal_changed: bool, pending: bool) -> dict[str, bool]:
+    """Determine recalculation independently for each symbol.
+
+    A shared CODAL revision or a pending prior run fans out to the full universe;
+    TSETMC, ledger, and identity changes remain scoped to their symbol.
+    """
+    plan = {}
+    for symbol in symbols:
+        slug = symbol["slug"]
+        source_diff = source_changes.get(f"tsetmc:{slug}", {})
+        tsetmc_changed = any(source_diff.get(key) for key in ("added", "removed", "modified"))
+        input_changed = any(key.startswith(f"{slug}:") for key in input_changes)
+        plan[slug] = bool(
+            codal_changed or pending or tsetmc_changed
+            or input_changed or slug in identity_changes
+        )
+    return plan
+
+
 def previous_run(run_root: Path, current_id: str) -> dict:
     candidates = []
     for path in run_root.glob("*/run_manifest.json"):
@@ -494,7 +515,10 @@ def run(config_path: Path, run_id: str | None = None, resume: bool = False,
         identity_changed = bool(identity_changes)
         pending = bool(previous.get("change_plan", {}).get("recalculation_required")
                        and not previous.get("adjustment_completed", False))
-        recalculate = codal_changed or tsetmc_changed or input_changed or identity_changed or pending
+        symbol_recalculation_required = symbol_recalculation_plan(
+            symbols, source_changes, input_changes, identity_changes, codal_changed, pending
+        )
+        recalculate = any(symbol_recalculation_required.values())
         blocked = codal_unapproved
 
         plan = {
@@ -502,7 +526,9 @@ def run(config_path: Path, run_id: str | None = None, resume: bool = False,
             "adjustment_ledger_changed": input_changed, "identity_changed": identity_changed,
             "source_file_changes": source_changes, "daily_record_changes": record_changes,
             "adjustment_input_changes": input_changes, "identity_changes": identity_changes,
-            "recalculation_required": recalculate, "previous_recalculation_pending": pending,
+            "recalculation_required": recalculate,
+            "symbol_recalculation_required": symbol_recalculation_required,
+            "previous_recalculation_pending": pending,
             "human_review_required": codal_changed or identity_changed or blocked,
             "review_acknowledged": not blocked,
             "recalculation_blocked_by_review": blocked,
@@ -537,6 +563,9 @@ def run(config_path: Path, run_id: str | None = None, resume: bool = False,
             output_fingerprints = {}
             for symbol in symbols:
                 slug = safe_id(symbol["slug"])
+                if not symbol_recalculation_required.get(slug, False):
+                    symbol_states[slug] = {"state": "UNCHANGED_NO_RECALCULATION"}
+                    continue
                 if (f"tsetmc:{slug}" not in source_dirs or slug not in identity_hashes
                         or slug in identity_unapproved_slugs):
                     symbol_states.setdefault(slug, {"state": "BLOCKED_PREREQUISITE"})
@@ -575,10 +604,15 @@ def run(config_path: Path, run_id: str | None = None, resume: bool = False,
                 symbol_states[slug] = {"state": "RESEARCH_OUTPUT_CAPTURED"}
             manifest["adjustment_output_fingerprints"] = output_fingerprints
 
-        has_symbol_blockers = bool(recalculate) and any(
-            state.get("state") != "RESEARCH_OUTPUT_CAPTURED"
+        blocked_symbol_states = any(
+            state.get("state", "").startswith("BLOCKED_")
             for state in symbol_states.values()
         )
+        missing_recalculation_outputs = any(
+            required and slug not in output_fingerprints
+            for slug, required in symbol_recalculation_required.items()
+        )
+        has_symbol_blockers = blocked_symbol_states or missing_recalculation_outputs
         final_state = "COMPLETED_WITH_SYMBOL_BLOCKERS" if has_symbol_blockers else "COMPLETED"
         manifest.update({"adjustment_completed": bool(recalculate and not has_symbol_blockers),
                          "state": final_state, "symbol_states": symbol_states,
