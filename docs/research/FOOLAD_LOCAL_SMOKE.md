@@ -67,6 +67,40 @@ python3 scripts/research/adjustment/acquisition/download_codal_corporate_actions
 
 This is deliberately limited to five search requests and one report download. The downloaded disclosures are raw evidence only; they do not automatically change or approve the event ledger.
 
+## 5. Resume directly with the capital-increase disclosures
+
+If the previous CODAL run paused at the global request budget while processing category 6, reuse its exact output root and run ID. The following locates the latest matching local run directory, derives its run ID, resumes the same immutable checkpoint, searches category 7 only, and downloads up to five letters discovered by that category. It does not re-download category-6-only letters.
+
+```bash
+cd "$HOME/projects/marketsage"
+
+CODAL_OUT="$(find "$HOME/tmp" -maxdepth 1 -type d -name 'marketsage-codal-foolad-local-*' -printf '%T@ %p\\n' 2>/dev/null | sort -nr | head -n1 | cut -d' ' -f2-)"
+if [ -z "$CODAL_OUT" ]; then
+  echo "ERROR: previous CODAL output directory not found; do not start a new run blindly."
+  exit 1
+fi
+
+RUN_ID="${CODAL_OUT##*/marketsage-codal-foolad-}"
+echo "Resuming CODAL output: $CODAL_OUT"
+echo "Run ID: $RUN_ID"
+
+python3 scripts/research/adjustment/acquisition/download_codal_corporate_actions.py \\
+  --symbols "فولاد" \\
+  --scope corporate-actions \\
+  --query-ids category-7-capital-increase \\
+  --output-root "$CODAL_OUT" \\
+  --run-id "$RUN_ID" \\
+  --max-search-requests 5 \\
+  --download-limit 5 \\
+  --timeout 25 \\
+  --delay 1 \\
+  --download-delay 1
+```
+
+The focused query option was added after the first sample revealed that the original global request budget could be consumed by 135 pages of category-6 meeting results before category 7 was reached. The checkpoint remains resumable; query pages and raw responses are retained. The explicit query filter also limits downloads to letters whose recorded query hits include category 7. The default behavior is unchanged when `--query-ids` is omitted.
+
+After the command completes, archive the same output directory before sharing it. Preserve the prior archive and do not overwrite either archive.
+
 ## Important
 
 Do not merge the draft PR or mark the Foolad series accepted solely because these smoke tests pass. Event identity, CODAL evidence links, PA/SC economics, residuals against the controlled reference, and the orchestrator's review gate still require validation.
