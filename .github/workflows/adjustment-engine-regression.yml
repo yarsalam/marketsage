@@ -80,8 +80,8 @@ jobs:
             tests/test_v7_contracts.py \
             tests/test_v7_adapter.py \
             tests/test_v7_adapter_gate.py \
-            tests/test_v7_engine_adapter.py
-  tests/test_v7_pipeline.py
+            tests/test_v7_engine_adapter.py \
+            tests/test_v7_pipeline.py
       - name: Compile adjustment packages
         run: |
           python -m compileall -q \
