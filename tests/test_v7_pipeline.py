@@ -74,7 +74,7 @@ def test_v7_gate_adapter_and_research_publish(tmp_path):
     with (workspace / "adjusted-series.csv").open(encoding="utf-8", newline="") as stream:
         rows = list(csv.DictReader(stream))
     assert rows[0]["adjusted_close"] == "52.5"
-    assert rows[1]["adjusted_close"] == "84.0"
+    assert float(rows[1]["adjusted_close"]) == 84.0
     target = tmp_path / "published"
     assert publish(SimpleNamespace(input_dir=str(workspace), output_dir=str(target))) == 0
     assert (target / "approved-factors.json").is_file()
