@@ -570,7 +570,13 @@ def run(config_path: Path, run_id: str | None = None, resume: bool = False,
                 symbol_states[slug] = {"state": "RESEARCH_OUTPUT_CAPTURED"}
             manifest["adjustment_output_fingerprints"] = output_fingerprints
 
-        manifest.update({"adjustment_completed": bool(recalculate), "state": "COMPLETED",
+        has_symbol_blockers = bool(recalculate) and any(
+            state.get("state") != "RESEARCH_OUTPUT_CAPTURED"
+            for state in symbol_states.values()
+        )
+        final_state = "COMPLETED_WITH_SYMBOL_BLOCKERS" if has_symbol_blockers else "COMPLETED"
+        manifest.update({"adjustment_completed": bool(recalculate and not has_symbol_blockers),
+                         "state": final_state, "symbol_states": symbol_states,
                          "completed_at": now()})
         atomic_json(manifest_path, manifest)
         append_event(history, {"at": now(), "run_id": run_id, "state": "COMPLETED",
@@ -612,7 +618,8 @@ def main(argv=None) -> int:
         result = (run(args.config, args.run_id, args.resume, args.dry_run)
                   if args.action == "run" else status(args.run_root, args.run_id))
         print(json.dumps(result, ensure_ascii=False, indent=2, sort_keys=True))
-        return 3 if result.get("state", "").startswith("BLOCKED_") else 0
+        state = result.get("state", "")
+        return 3 if state.startswith("BLOCKED_") or state == "COMPLETED_WITH_SYMBOL_BLOCKERS" else 0
     except PipelineError as exc:
         print(f"ORCHESTRATOR_ERROR: {exc}", file=sys.stderr)
         return 2
