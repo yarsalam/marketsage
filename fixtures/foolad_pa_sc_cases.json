@@ -1,0 +1,57 @@
+{
+  "symbol": "فولاد",
+  "ins_code": "46348559193224090",
+  "price_precision_policy": "floor_to_integer_irr",
+  "events": [
+    {
+      "event_date": "2011-02-14",
+      "d_even": "20110214",
+      "ledger_event_id": "EV-FOOLAD-2011-02",
+      "old_shares": 15800000000,
+      "new_shares": 25800000000,
+      "paid_shares": 7900000000,
+      "subscription_price_irr": 1000,
+      "evidence_basis": "افزایش سرمایه ۱۵٫۸ به ۲۵٫۸؛ آورده و مطالبات ۷٫۹ میلیارد سهم؛ سود انباشته ۲٫۱ میلیارد سهم؛ بر اساس مدارک ارائه‌شده در گفتگوهای قبلی"
+    },
+    {
+      "event_date": "2013-07-27",
+      "d_even": "20130727",
+      "ledger_event_id": "EV-FOOLAD-2013-07-C",
+      "old_shares": 25800000000,
+      "new_shares": 36000000000,
+      "paid_shares": 4200000000,
+      "subscription_price_irr": 1000,
+      "evidence_basis": "افزایش سرمایه ۲۵٫۸ به ۳۶؛ آورده و مطالبات ۴٫۲ میلیارد سهم؛ سود انباشته ۶ میلیارد سهم؛ بر اساس مدارک ارائه‌شده در گفتگوهای قبلی"
+    },
+    {
+      "event_date": "2014-08-06",
+      "d_even": "20140806",
+      "ledger_event_id": "EV-FOOLAD-2014-08",
+      "old_shares": 36000000000,
+      "new_shares": 50000000000,
+      "paid_shares": 12500000000,
+      "subscription_price_irr": 1000,
+      "evidence_basis": "افزایش سرمایه ۳۶ به ۵۰؛ آورده و مطالبات ۱۲٫۵ میلیارد سهم؛ سود انباشته ۱٫۵ میلیارد سهم؛ بر اساس مدارک ارائه‌شده در گفتگوهای قبلی"
+    },
+    {
+      "event_date": "2015-10-18",
+      "d_even": "20151018",
+      "ledger_event_id": "EV-FOOLAD-2015-10",
+      "old_shares": 50000000000,
+      "new_shares": 75000000000,
+      "paid_shares": 20000000000,
+      "subscription_price_irr": 1000,
+      "evidence_basis": "افزایش سرمایه ۵۰ به ۷۵؛ آورده و مطالبات ۲۰ میلیارد سهم؛ سود انباشته ۵ میلیارد سهم؛ بر اساس مدارک ارائه‌شده در گفتگوهای قبلی"
+    },
+    {
+      "event_date": "2019-02-19",
+      "d_even": "20190219",
+      "ledger_event_id": "EV-FOOLAD-2019-02",
+      "old_shares": 75000000000,
+      "new_shares": 130000000000,
+      "paid_shares": 0,
+      "subscription_price_irr": 1000,
+      "evidence_basis": "افزایش سرمایه ۷۵ به ۱۳۰؛ تماماً از سود انباشته؛ بر اساس مدارک ارائه‌شده در گفتگوهای قبلی"
+    }
+  ]
+}

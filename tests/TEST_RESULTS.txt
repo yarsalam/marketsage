@@ -1,0 +1,34 @@
+MarketSage Adjustment Engine V6 — release QA
+Version: 6.0.0-alpha.1
+QA date: 2026-11-25
+
+Automated unit + CLI integration tests:
+  Command: python3 -m unittest discover -s tests -p 'test_v6*.py' -v
+  Result: PASS — 21 tests, 0 failures, 0 errors.
+
+Compilation check:
+  Command: python3 -m compileall -q marketsage_adjustment_engine_v6 tools tests
+  Result: PASS.
+
+Synthetic end-to-end coverage:
+  - Full scan command and versioned output publication: PASS.
+  - A0/PA/SC/Ledger inventory: PASS.
+  - idn=0 preserved and not treated as a unique SC identifier: PASS.
+  - Same-date coincidence remains a review lead, not an inferred event link: PASS.
+  - Manual-event registration with evidence reference: PASS.
+  - Manual-event hash-chain verification: PASS.
+  - Human decision append and decision-chain verification: PASS.
+  - Classification approval remains separate from price-factor and cashflow approval: PASS.
+  - Audit manifest contains source/runtime/code metadata: PASS.
+
+Real user Foolad corpus:
+  NOT RUN in the package build environment. The user's local MarketSage repository
+  is not mounted in this environment. The included Foolad fixture is a regression
+  reference for the five previously validated PA/SC mixed-capital events; it is not
+  a substitute for executing V6 against the user's full local evidence directory.
+
+Release status:
+  ALPHA / RESEARCH INVENTORY AND HUMAN-REVIEW COMPONENT.
+  production_approved = false
+  adjusted_ohlcv_generated = false
+  total_return_computed = false

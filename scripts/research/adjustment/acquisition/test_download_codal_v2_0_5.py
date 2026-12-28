@@ -1,0 +1,148 @@
+#!/usr/bin/env python3
+"""Focused tests for Codal Downloader v2.0.5 resume/manifest behavior."""
+from __future__ import annotations
+
+import hashlib
+import importlib.util
+import json
+from pathlib import Path
+import tempfile
+import unittest
+from unittest import mock
+
+SOURCE = Path(__file__).with_name("download_codal_corporate_actions.py")
+if not SOURCE.exists():
+    SOURCE = Path("scripts/research/adjustment/acquisition/download_codal_corporate_actions.py")
+if not SOURCE.exists():
+    raise RuntimeError(f"Cannot find downloader source: {SOURCE}")
+
+spec = importlib.util.spec_from_file_location("codal_downloader_v205_tested", SOURCE)
+if spec is None or spec.loader is None:
+    raise RuntimeError(f"Cannot load downloader source: {SOURCE}")
+mod = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(mod)
+
+
+def digest(path: Path) -> str:
+    return hashlib.sha256(path.read_bytes()).hexdigest()
+
+
+class ResumeTests(unittest.TestCase):
+    def _valid_record(self, folder: Path, *, kind="attachment", url="https://www.codal.ir/file?id=x"):
+        folder.mkdir(parents=True, exist_ok=True)
+        path = folder / "document.pdf"
+        path.write_bytes(b"%PDF-1.4\nminimal\n%%EOF")
+        return {
+            "kind": kind,
+            "url": url,
+            "status": "DOWNLOADED",
+            "path": str(path),
+            "sha256": digest(path),
+            "bytes": path.stat().st_size,
+            "validation": {
+                "detected_type": "pdf",
+                "validation_status": "PDF_SIGNATURE_AND_EOF",
+                "raw_path": str(path),
+                "raw_sha256": digest(path),
+                "stored_path": str(path),
+                "stored_filename": path.name,
+            },
+        }
+
+    def test_verified_previous_record_is_reusable(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            record = self._valid_record(Path(tmp))
+            self.assertTrue(mod.manifest_record_is_reusable(record))
+            reused = mod.find_reusable_manifest_record([record], record["url"], "attachment")
+            self.assertIsNotNone(reused)
+            self.assertTrue(reused["_resume_reused"])
+
+    def test_corrupt_or_missing_previous_file_is_not_reused(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            record = self._valid_record(Path(tmp))
+            Path(record["path"]).write_bytes(b"changed")
+            self.assertFalse(mod.manifest_record_is_reusable(record))
+            self.assertIsNone(mod.find_reusable_manifest_record([record], record["url"], "attachment"))
+
+    def test_failed_previous_record_is_not_reused(self):
+        record = {
+            "kind": "attachment", "url": "https://www.codal.ir/file?id=x",
+            "status": "REJECTED_OR_FAILED", "error": "Connection reset",
+        }
+        self.assertIsNone(mod.find_reusable_manifest_record([record], record["url"], "attachment"))
+
+    @mock.patch.object(mod, "write_download")
+    def test_download_letter_skips_verified_existing_pdf(self, write_mock):
+        with tempfile.TemporaryDirectory() as tmp:
+            folder = Path(tmp)
+            record = self._valid_record(folder, kind="pdf", url="https://www.codal.ir/DownloadFile.aspx?hs=x")
+            results = mod.download_letter(
+                {"PdfUrl": "https://www.codal.ir/DownloadFile.aspx?hs=x"},
+                folder / "letter", timeout=3, download_html=False,
+                download_delay=0, existing_records=[record],
+            )
+            write_mock.assert_not_called()
+            self.assertEqual(len(results), 1)
+            self.assertTrue(results[0]["_resume_reused"])
+
+    def test_manifest_merge_preserves_verified_success_over_new_failure(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            old = self._valid_record(Path(tmp))
+            failed = {
+                "kind": old["kind"], "url": old["url"],
+                "status": "REJECTED_OR_FAILED", "error": "Connection reset",
+                "validation": {"validation_status": "TRANSFER_ERROR", "request_attempts": 3},
+            }
+            merged = mod.merge_manifest_file_records([old], [failed])
+            self.assertEqual(len(merged), 1)
+            self.assertEqual(merged[0]["status"], "DOWNLOADED")
+            self.assertEqual(merged[0]["sha256"], old["sha256"])
+
+    def test_manifest_merge_replaces_old_failure_with_new_success(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            good = self._valid_record(Path(tmp))
+            failed = {"kind": "attachment", "url": good["url"], "status": "REJECTED_OR_FAILED"}
+            merged = mod.merge_manifest_file_records([failed], [good])
+            self.assertEqual(len(merged), 1)
+            self.assertEqual(merged[0]["status"], "DOWNLOADED")
+
+    def test_resume_reused_records_do_not_replace_or_duplicate(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            old = self._valid_record(Path(tmp))
+            reused = dict(old, _resume_reused=True)
+            merged = mod.merge_manifest_file_records([old], [reused])
+            self.assertEqual(len(merged), 1)
+            self.assertNotIn("_resume_reused", merged[0])
+
+    def test_orphaned_attachment_is_recovered_as_unmapped(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            letter = Path(tmp) / "letter"
+            attachment_dir = letter / "attachments"
+            attachment_dir.mkdir(parents=True)
+            file_path = attachment_dir / "old.pdf"
+            file_path.write_bytes(b"%PDF-1.4\nminimal\n%%EOF")
+            failed = {"kind": "attachment", "url": "https://www.codal.ir/file?id=old",
+                      "status": "REJECTED_OR_FAILED"}
+            recovered = mod.recover_unmapped_attachment_files(letter, [failed])
+            self.assertEqual(len(recovered), 1)
+            self.assertEqual(recovered[0]["status"], "RECOVERED_UNMAPPED")
+            self.assertEqual(recovered[0]["sha256"], digest(file_path))
+            self.assertIsNone(recovered[0].get("url"))
+
+    def test_referenced_attachment_is_not_marked_orphaned(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            letter = Path(tmp) / "letter"
+            attachment_dir = letter / "attachments"
+            attachment_dir.mkdir(parents=True)
+            file_path = attachment_dir / "old.pdf"
+            file_path.write_bytes(b"%PDF-1.4\nminimal\n%%EOF")
+            record = {
+                "kind": "attachment", "url": "https://www.codal.ir/file?id=old",
+                "status": "DOWNLOADED", "path": str(file_path), "sha256": digest(file_path),
+            }
+            recovered = mod.recover_unmapped_attachment_files(letter, [record])
+            self.assertEqual(recovered, [])
+
+
+if __name__ == "__main__":
+    unittest.main(verbosity=2)

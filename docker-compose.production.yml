@@ -62,6 +62,7 @@ services:
     environment:
       NODE_ENV: production
       PORT: "3000"
+      HOSTNAME: "0.0.0.0"
     ports:
       - "127.0.0.1:${USER_FRONTEND_PORT:-3000}:3000"
     depends_on:

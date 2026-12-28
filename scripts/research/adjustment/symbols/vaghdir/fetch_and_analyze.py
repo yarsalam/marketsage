@@ -1,0 +1,1 @@
+../../../../../data/market-research/iran-equities/adjustment-evidence/vaghdir/scripts/fetch_and_analyze.py

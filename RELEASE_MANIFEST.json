@@ -1,0 +1,103 @@
+{
+  "product": "MarketSage Adjustment Engine V6",
+  "version": "6.0.0-alpha.1",
+  "release_status": "ALPHA_RESEARCH_ONLY_NOT_PRODUCTION_APPROVED",
+  "release_date": "2026-11-25",
+  "scope": "Full-history source inventory, event candidates, review queue, append-only manual events and human decisions, audit manifests",
+  "not_included": [
+    "Adjusted OHLCV production series",
+    "Total Return calculation",
+    "PDF/document extraction and automated legal-evidence verification",
+    "full daily JSON to A0 row-level reconciliation"
+  ],
+  "qa": {
+    "unit_and_cli_tests": "21/21 PASS",
+    "compileall": "PASS",
+    "synthetic_end_to_end": "PASS",
+    "zip_extract_and_test": "PASS",
+    "real_user_foolad_corpus": "NOT_RUN_IN_BUILD_ENVIRONMENT"
+  },
+  "immutable_output_policy": "Each scan writes to a unique run directory; existing V4/V5 components and outputs are not modified.",
+  "files": [
+    {
+      "path": ".gitignore",
+      "sha256": "22bc478fc0eb97818e8c2efd9a6c8f9dce55490bdd8074a3f2b6b8653c5c12d5",
+      "size_bytes": 30
+    },
+    {
+      "path": "docs/V6_ARCHITECTURE_FA.md",
+      "sha256": "c9e43780e83b1ac2be26702419c4d782991b672a14ab1f4f786c39a863091652",
+      "size_bytes": 20020
+    },
+    {
+      "path": "docs/V6_README_FA.md",
+      "sha256": "68b45df942db9111f125eb6ab4910ef2ab3b601558e32cd4f35c49b829dd0fb5",
+      "size_bytes": 11124
+    },
+    {
+      "path": "fixtures/foolad_pa_sc_regression_cases.json",
+      "sha256": "f8ef4b35f8f62ae43bc185fb18a652dc0733a00c89c300e00cb23f01bfb92ab3",
+      "size_bytes": 2645
+    },
+    {
+      "path": "marketsage_adjustment_engine_v6/__init__.py",
+      "sha256": "57850ef977883a10b9b409d1e1b973a9e0af4669f15e7fc1cd4e5aa61083bad0",
+      "size_bytes": 109
+    },
+    {
+      "path": "marketsage_adjustment_engine_v6/audit.py",
+      "sha256": "60d6b296b10ffecf8034f270c6fc85178437a715d6d73fb5a5de8cfa5d366803",
+      "size_bytes": 1508
+    },
+    {
+      "path": "marketsage_adjustment_engine_v6/canonical.py",
+      "sha256": "82a3625cd7adcc8cdb7709428a26811ba29c7f38ef63b63058d5aa8628404603",
+      "size_bytes": 1988
+    },
+    {
+      "path": "marketsage_adjustment_engine_v6/decisions.py",
+      "sha256": "84041ff2eb2c9fc13dca0ab1c24917aaf7ecf34f9f99907c7c9ca4d055938d25",
+      "size_bytes": 8230
+    },
+    {
+      "path": "marketsage_adjustment_engine_v6/manual_events.py",
+      "sha256": "bf332bbaa12f8870e915fbdd4349daf8e6936b8c2e33e742ed077732fa6c2d4e",
+      "size_bytes": 6508
+    },
+    {
+      "path": "marketsage_adjustment_engine_v6/scanner.py",
+      "sha256": "39da5130517ea46fbfe6e594beb34699afb29ea8f7e42a38aa1568723005ba5b",
+      "size_bytes": 26642
+    },
+    {
+      "path": "tests/TEST_RESULTS.txt",
+      "sha256": "53214d078b95e1624ae0c2e653f74da8e86d968ba265ffd40ee8c7ee2a2c4ad0",
+      "size_bytes": 1508
+    },
+    {
+      "path": "tests/test_v6_cli.py",
+      "sha256": "a64cc64ff5dd08e803dc4e6ef1bbc3a28a64fdebb6007de002c75b7fda6ef5e8",
+      "size_bytes": 7231
+    },
+    {
+      "path": "tests/test_v6_core.py",
+      "sha256": "02c2a5b0ea454b0c8c35f920d11870f272ddc94c5f55b6fc78b9be4122eb4e02",
+      "size_bytes": 16679
+    },
+    {
+      "path": "tools/marketsage_v6_scan.py",
+      "sha256": "defe695f8221cf50d754e21c52b2ca97edc63d821c89e53ea962d84d459d0bac",
+      "size_bytes": 8054
+    },
+    {
+      "path": "tools/record_v6_review_decision.py",
+      "sha256": "392389dcfda82994e8a44be5419bb8a203e1b355470e03bef8742ed390427fc1",
+      "size_bytes": 1989
+    },
+    {
+      "path": "tools/register_v6_manual_event.py",
+      "sha256": "6896aa14d8564d2cea5a4fc9e28382d405bec2bcc2e2a94e4b8332c41b3bea13",
+      "size_bytes": 1793
+    }
+  ]
+}

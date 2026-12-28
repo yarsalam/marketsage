@@ -1,0 +1,1 @@
+../../../../../data/market-research/iran-equities/adjustment-evidence/vaghdir/scripts/get_capital_letter_types.py

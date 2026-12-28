@@ -1,0 +1,1 @@
+../../../../../data/market-research/iran-equities/adjustment-evidence/foolad/scripts/fetch_foolad_full.py

@@ -35,6 +35,9 @@ env/
 *.pt
 *.pth
 *.onnx
+
+logs/
+
 # Keep data excluded by default. Only the reviewed Iran-equity evidence bundle is trackable.
 data/*
 !data/market-research/
@@ -45,4 +48,5 @@ data/market-research/iran-equities/*
 data/market-research/iran-equities/adjustment-evidence/*
 !data/market-research/iran-equities/adjustment-evidence/**
 
-logs/
+# Laptop-local datasets and regenerable caches; not source evidence.
+.local/

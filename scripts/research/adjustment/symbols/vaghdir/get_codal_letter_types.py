@@ -1,0 +1,1 @@
+../../../../../data/market-research/iran-equities/adjustment-evidence/vaghdir/scripts/get_codal_letter_types.py
