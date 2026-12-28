@@ -39,6 +39,10 @@ on:
       - "tests/test_v7_*.py"
       - ".github/workflows/adjustment-engine-regression.yml"
 
+concurrency:
+  group: adjustment-regression-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
 permissions:
   contents: read
 
