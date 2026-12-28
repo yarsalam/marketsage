@@ -61,6 +61,7 @@ jobs:
         run: |
           python -m pytest -q \
             marketsage_adjustment_engine_v4/tests \
+            scripts/research/adjustment/audit/test_run_foolad_live_replay.py \
             tests/test_foolad_v4_committed_replay.py \
             scripts/research/adjustment/acquisition/test_tsetmc_historical_downloader.py \
             scripts/research/adjustment/acquisition/test_download_codal_v2_0_5.py \
