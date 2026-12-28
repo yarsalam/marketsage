@@ -66,7 +66,28 @@
       "derived_report_pdf_sha256": "b97e3821fa007da9589a7ce1915fde8e62d7a9017e4efeff35933efcb7bf021c",
       "raw_report_response_sha256": "2736c7b3e9c635a8bc171959a6fac246552d412f44628979c50e8ac18aa2c2b3",
       "scanned_meeting_minutes_sha256": "343341a1a3ad9ad3633b383f3cadc13cfda018ec1087a4aa5a0fdec07fa74c13",
-      "extraction_status": "Decision.html structured content reviewed; report PDF native text; meeting-minutes PDF scanned and not OCR-transcribed"
+      "extraction_status": "Decision.html structured content reviewed; report PDF native text; scanned meeting-minutes PDF OCR-transcribed page-by-page with Tesseract fas; machine transcript remains subject to visual review",
+      "ocr": {
+        "engine": "Tesseract",
+        "language": "fas",
+        "page_segmentation_mode": 11,
+        "source_sha256": "343341a1a3ad9ad3633b383f3cadc13cfda018ec1087a4aa5a0fdec07fa74c13",
+        "pages": [
+          {
+            "page": 1,
+            "mean_word_confidence": 80.48,
+            "recognized_words": 420,
+            "status": "MACHINE_TRANSCRIPT_REQUIRES_VISUAL_REVIEW"
+          },
+          {
+            "page": 2,
+            "mean_word_confidence": 75.8,
+            "recognized_words": 162,
+            "status": "MACHINE_TRANSCRIPT_REQUIRES_VISUAL_REVIEW"
+          }
+        ],
+        "numeric_claims_independently_verified_against_image": false
+      }
     },
     {
       "tracing_no": "1004878",
@@ -89,9 +110,24 @@
         "ordinary_registered_shares_visible": 800000000000,
         "nominal_value_irr_per_share_visible": 1000,
         "review_method": "manual_visual_inspection",
-        "automated_ocr_performed": false
+        "automated_ocr_performed": true
       },
-      "extraction_status": "Decision.html reviewed; registry certificate is one-page scanned PDF with no usable pdftotext output; manual visual review only"
+      "extraction_status": "Decision.html reviewed; one-page scanned registry certificate OCR-transcribed with Tesseract fas and visually inspected; OCR is not a certified transcript",
+      "ocr": {
+        "engine": "Tesseract",
+        "language": "fas",
+        "page_segmentation_mode": 11,
+        "source_sha256": "d994abb7b6c8f90f3e374c59d2027bc2b0fb13eb1c54ec9a0606af5abb9bd7e6",
+        "pages": [
+          {
+            "page": 1,
+            "mean_word_confidence": 76.33,
+            "recognized_words": 213,
+            "status": "MACHINE_TRANSCRIPT_REQUIRES_VISUAL_REVIEW"
+          }
+        ],
+        "numeric_claims_independently_verified_against_image": false
+      }
     }
   ],
   "reconciliation": {
@@ -115,7 +151,7 @@
     "production_approved": false,
     "total_return_validated": false,
     "reviewer_decision": "PENDING",
-    "next_required_action": "Human review of this source-linked reconciliation before any Event Ledger status change"
+    "next_required_action": "Human visual verification of OCR-derived numeric fields and explicit review of the source-linked reconciliation before any Event Ledger status change"
   },
   "storage_and_integrity": {
     "source_bytes_committed_to_public_repository": false,
