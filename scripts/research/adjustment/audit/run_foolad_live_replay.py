@@ -16,6 +16,7 @@ from pathlib import Path
 from typing import Any
 
 REPO_ROOT = Path(__file__).resolve().parents[4]
+sys.path.insert(0, str(REPO_ROOT))
 EVIDENCE = REPO_ROOT / "data/market-research/iran-equities/adjustment-evidence"
 SYMBOL_DIR = EVIDENCE / "foolad"
 SYMBOL = "فولاد"
