@@ -7,7 +7,7 @@ import pytest
 
 from scripts.research import adjustment_orchestrator as orchestrator
 from scripts.research.adjustment_orchestrator import (
-    PipelineError, compare_records, file_diff, fingerprint, previous_run, run_stage,
+    PipelineError, StageExecutionError, compare_records, file_diff, fingerprint, previous_run, run_stage,
 )
 
 
@@ -154,13 +154,24 @@ def test_isolated_symbol_stage_failure_does_not_fail_universe_run(tmp_path, monk
         lambda *_args, **_kwargs: {"status": "FAILED", "exit_code": 2,
                                    "stderr_tail": "symbol-specific source unavailable"},
     )
-    with pytest.raises(PipelineError, match="collector failed"):
+    with pytest.raises(StageExecutionError, match="collector failed"):
         run_stage(manifest, "tsetmc:bad-symbol", ["collector"], output, root,
                   manifest_path, history, 60, False, False, False, fail_run=False)
     assert manifest["stages"]["tsetmc:bad-symbol"]["status"] == "FAILED"
     assert manifest["state"] == "RUNNING"
     persisted = json.loads(manifest_path.read_text(encoding="utf-8"))
     assert persisted["state"] == "RUNNING"
+
+
+def test_resume_integrity_violation_is_not_an_isolated_stage_failure(tmp_path, monkeypatch):
+    manifest, command, output, root, manifest_path, history = _run_stage_once(
+        tmp_path, monkeypatch
+    )
+    (output / "payload.json").write_text('{"rows":[tampered]}', encoding="utf-8")
+    with pytest.raises(PipelineError, match="output changed") as exc:
+        run_stage(manifest, "capture", command, output, root, manifest_path, history,
+                  60, True, True, False, fail_run=False)
+    assert not isinstance(exc.value, StageExecutionError)
 
 
 def test_success_exit_without_output_is_recorded_as_failed(tmp_path, monkeypatch):
