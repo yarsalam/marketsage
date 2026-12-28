@@ -168,3 +168,8 @@ The first live CODAL sample showed that the global five-request budget was consu
 - Six regression tests cover focused selection, deterministic ordering/deduplication, unknown IDs, incompatible scope, query-hit filtering and unchanged default behavior.
 
 A focused local resume procedure was added to `FOOLAD_LOCAL_SMOKE.md`. GitHub Actions run `52289130378` for head `85ed98be0453f47038530393f5022217f179d2a6` completed successfully: the full adjustment/evidence regression step and compile step both passed. The workflow summary does not expose a test count in the available run metadata, so no count is asserted here. The feature does not alter Event Ledger data or any event acceptance state.
+
+
+### CODAL resume limit correction
+
+Code review found that verified cached downloads were consuming the per-run download limit on resume. The limit now counts only letters that produce at least one new download attempt, so cached records cannot starve later category-7 discoveries. Two additional regression tests cover this behavior. CI for commit `27c73ae2a9cad7a98d950a660f51dda78d685ea3` is pending.
