@@ -165,7 +165,10 @@ def probe(url: str, timeout: int, retries: int, pace: float,
         started = time.monotonic()
         try:
             with urlopen(req, timeout=timeout) as response:
-                sample = response.read(8192)
+                # read1 returns available bytes from one underlying read. read(amt)
+                # may wait for the full 8 KiB or EOF when a keep-alive server sends
+                # a smaller response body, defeating this probe's bounded-read contract.
+                sample = response.read1(8192) if hasattr(response, "read1") else response.read(8192)
                 status = int(getattr(response, "status", 200))
                 headers = dict(response.headers.items())
             elapsed = round(time.monotonic() - started, 3)
