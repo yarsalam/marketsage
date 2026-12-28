@@ -13,16 +13,15 @@ on:
       - "marketsage_adjustment_engine_v4/**"
       - "data/market-research/iran-equities/adjustment-evidence/foolad/identity.json"
       - "data/market-research/iran-equities/adjustment-evidence/foolad/event-ledger.csv"
+  workflow_dispatch:
 
 permissions:
   contents: read
 
-concurrency:
-  group: marketsage-live-tsetmc-research-v2
-  cancel-in-progress: false
 
 jobs:
   live-research-replay:
+    if: github.event_name == 'workflow_dispatch'
     runs-on: [self-hosted, linux, x64, marketsage-local, marketsage-research]
     timeout-minutes: 30
     steps:
