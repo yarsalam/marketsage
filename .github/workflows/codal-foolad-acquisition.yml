@@ -1,0 +1,59 @@
+name: Foolad CODAL event evidence acquisition
+
+on:
+  push:
+    branches:
+      - "research/foolad-adjustment-e2e"
+    paths:
+      - ".github/workflows/codal-foolad-acquisition.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: foolad-codal-acquisition-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  acquire:
+    name: CODAL ${{ matrix.query_id }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - query_id: category-7-capital-increase
+          - query_id: category-6-meetings
+          - query_id: category-2-material-disclosures
+          - query_id: category-1-dividend-schedule
+          - query_id: category-1-past-dividend-schedule
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0
+        with:
+          python-version: "3.12"
+      - name: Acquire public CODAL records for Foolad
+        env:
+          QUERY_ID: ${{ matrix.query_id }}
+          RUN_ID: ${{ github.run_id }}-${{ matrix.query_id }}
+        run: |
+          set -euo pipefail
+          python scripts/research/adjustment/acquisition/download_codal_corporate_actions.py \
+            --symbols "فولاد" \
+            --query-ids "$QUERY_ID" \
+            --output-root "artifacts/codal-foolad" \
+            --run-id "$RUN_ID" \
+            --max-search-requests 5 \
+            --delay 1.0 \
+            --download-delay 1.5 \
+            --timeout 45
+      - name: Upload immutable acquisition capture
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: foolad-codal-${{ matrix.query_id }}
+          path: artifacts/codal-foolad/
+          if-no-files-found: warn
+          retention-days: 30
