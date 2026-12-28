@@ -8,7 +8,7 @@ on:
       - ".github/workflows/live-tsetmc-research-replay.yml"
       - "scripts/research/adjustment/audit/run_foolad_live_replay.py"
       - "scripts/research/adjustment/acquisition/marketsage_tsetmc_historical_downloader.py"
-      - "scripts/research/adjustment/acquisition/build_tsetmc_candidate_universe.py"
+      - "scripts/research/adjustment/acquisition/build_tsetmc_candidate_universe.py"\n      - "scripts/research/adjustment/audit/replay_committed_foolad.py"
       - "marketsage_adjustment_engine_v4/**"
       - "data/market-research/iran-equities/adjustment-evidence/foolad/identity.json"
       - "data/market-research/iran-equities/adjustment-evidence/foolad/event-ledger.csv"
@@ -53,5 +53,33 @@ jobs:
             ${{ runner.temp }}/foolad-live-research-replay
             ${{ runner.temp }}/tsetmc-candidate-universe.csv
             ${{ runner.temp }}/tsetmc-candidate-universe-summary.json
+          if-no-files-found: error
+          retention-days: 14
+
+  offline-committed-replay:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.12"
+
+      - name: Replay committed raw data through V4 without network access
+        run: |
+          python scripts/research/adjustment/audit/replay_committed_foolad.py \
+            --output-dir "$RUNNER_TEMP/foolad-committed-v4-replay"
+
+      - name: Retain adjusted research series and candidate universe
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: marketsage-foolad-committed-adjustment-${{ github.run_id }}
+          path: |
+            ${{ runner.temp }}/foolad-committed-v4-replay
+            data/market-research/iran-equities/adjustment-evidence/_shared/tsetmc_candidate_universe_20261228.csv
+            data/market-research/iran-equities/adjustment-evidence/_shared/tsetmc_candidate_universe_20261228.summary.json
           if-no-files-found: error
           retention-days: 14
