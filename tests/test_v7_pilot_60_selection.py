@@ -43,7 +43,7 @@ def _write(path, rows):
 def test_selects_exact_20_20_10_10_with_exclusive_cohorts(tmp_path):
     path = tmp_path / "snapshot.csv"
     _write(path, [_row(i) for i in range(1, 101)])
-    rows, as_of, digest = load_snapshot(path)
+    rows, as_of, digest = load_snapshot(path, "2026-12-27")
     result = select_pilot(rows, as_of, digest)
     assert result["selected_count"] == 60
     assert result["cohort_counts"] == {
@@ -65,7 +65,7 @@ def test_missing_required_metric_fails_closed(tmp_path):
         writer.writeheader()
         writer.writerow({k: v for k, v in _row(1).items() if k in fields})
     with pytest.raises(SelectionError, match="missing required columns"):
-        load_snapshot(path)
+        load_snapshot(path, "2026-12-27")
 
 
 def test_mixed_snapshot_dates_fail_closed(tmp_path):
@@ -82,6 +82,13 @@ def test_insufficient_distinct_sector_candidates_fail_closed(tmp_path):
     snapshot, as_of, digest = load_snapshot(path)
     with pytest.raises(SelectionError, match="SECTOR_DIVERSITY"):
         select_pilot(snapshot, as_of, digest)
+
+
+def test_wrong_expected_snapshot_date_fails_closed(tmp_path):
+    path = tmp_path / "stale.csv"
+    _write(path, [_row(1)])
+    with pytest.raises(SelectionError, match="does not match required"):
+        load_snapshot(path, "2026-12-28")
 
 
 def test_invalid_active_status_fails_closed(tmp_path):
