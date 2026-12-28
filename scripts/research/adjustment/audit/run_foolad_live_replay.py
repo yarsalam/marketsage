@@ -6,6 +6,7 @@ No repository evidence, ledger, or accepted output is overwritten.
 """
 from __future__ import annotations
 
+import argparse
 import csv
 import json
 import shutil
@@ -95,7 +96,35 @@ def read_csv_rows(path: Path) -> list[dict[str, str]]:
         return list(csv.DictReader(stream))
 
 
+def persist_artifacts(temp_root: Path, destination: Path) -> Path:
+    """Copy the complete replay workspace without replacing existing evidence."""
+    source = temp_root.resolve()
+    target = destination.expanduser().resolve()
+    if target == source or source in target.parents:
+        raise ValueError("Artifact destination must not be inside the temporary replay workspace")
+    if target.exists():
+        raise FileExistsError(f"Refusing to overwrite existing artifact destination: {target}")
+    target.parent.mkdir(parents=True, exist_ok=True)
+    shutil.copytree(source, target)
+    return target
+
+
+def build_parser() -> argparse.ArgumentParser:
+    parser = argparse.ArgumentParser(
+        description="Acquire live TSETMC data and run a research-only Foolad V4 replay"
+    )
+    parser.add_argument(
+        "--keep-output",
+        type=Path,
+        default=None,
+        metavar="PATH",
+        help="Copy the complete raw capture and V4 replay workspace to PATH (must not exist)",
+    )
+    return parser
+
+
 def main() -> int:
+    args = build_parser().parse_args()
     downloader = REPO_ROOT / "scripts/research/adjustment/acquisition/marketsage_tsetmc_historical_downloader.py"
     if not downloader.is_file():
         raise SystemExit(f"Missing downloader: {downloader}")
@@ -248,6 +277,12 @@ def main() -> int:
             "manifest_sha256": result["manifest_sha256"],
             "note": "Candidate replay only; existing event ledger is used unchanged; no CODAL legal classification is inferred.",
         }
+        if args.keep_output is not None:
+            try:
+                retained = persist_artifacts(temp_root, args.keep_output)
+            except (OSError, ValueError) as exc:
+                raise SystemExit(f"Could not retain replay artifacts: {exc}") from exc
+            summary["retained_artifacts_path"] = str(retained)
         print("FOOLAD_LIVE_REPLAY_SUMMARY=" + json.dumps(summary, ensure_ascii=False, sort_keys=True))
         return 0
 
