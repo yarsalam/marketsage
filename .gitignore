@@ -50,3 +50,5 @@ data/market-research/iran-equities/adjustment-evidence/*
 
 # Laptop-local datasets and regenerable caches; not source evidence.
 .local/
+
+**/node_modules/
