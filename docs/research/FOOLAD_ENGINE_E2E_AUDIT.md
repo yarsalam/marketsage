@@ -156,3 +156,15 @@ Relevant source hashes from the acquisition manifest:
 ### Disposition
 
 This is the first CODAL document in the retained live workflow that independently corroborates a Foolad SC capital event's type, funding source, amount and rounded ratio. It materially improves the evidence for the 2023-03-19 share-count change, but does not close legal-registration verification or the OCR pipeline gap. No Event Ledger row is promoted, no production approval is granted, and PR #89 remains unmerged.
+
+
+## Focused CODAL category resume support — 2026-12-28
+
+The first live CODAL sample showed that the global five-request budget was consumed by category 6 (meetings), while category 7 (capital increases) had not yet been queried. To avoid repeatedly paging through the large meeting category, the collector now supports an optional `--query-ids` subset for the existing corporate-action query plan.
+
+- `--query-ids category-7-capital-increase` searches only category 7 while reusing the same run checkpoint and immutable API-page cache.
+- When this option is explicit, the download pass filters discovered letters by their recorded `_marketSage.query_hits`; old category-6-only letters are not selected again.
+- Omitting `--query-ids` preserves the previous default query order and download behavior. `--scope all` cannot be combined with a query subset.
+- Six regression tests cover focused selection, deterministic ordering/deduplication, unknown IDs, incompatible scope, query-hit filtering and unchanged default behavior.
+
+A focused local resume procedure was added to `FOOLAD_LOCAL_SMOKE.md`. The GitHub Actions run for this new code has not yet been observed/verified in this audit; do not describe the new tests as CI-passed until a run for this head is available. The feature does not alter Event Ledger data or any event acceptance state.
