@@ -84,16 +84,16 @@ RUN_ID="${CODAL_OUT##*/marketsage-codal-foolad-}"
 echo "Resuming CODAL output: $CODAL_OUT"
 echo "Run ID: $RUN_ID"
 
-python3 scripts/research/adjustment/acquisition/download_codal_corporate_actions.py \\
-  --symbols "فولاد" \\
-  --scope corporate-actions \\
-  --query-ids category-7-capital-increase \\
-  --output-root "$CODAL_OUT" \\
-  --run-id "$RUN_ID" \\
-  --max-search-requests 5 \\
-  --download-limit 5 \\
-  --timeout 25 \\
-  --delay 1 \\
+python3 scripts/research/adjustment/acquisition/download_codal_corporate_actions.py \
+  --symbols "فولاد" \
+  --scope corporate-actions \
+  --query-ids category-7-capital-increase \
+  --output-root "$CODAL_OUT" \
+  --run-id "$RUN_ID" \
+  --max-search-requests 5 \
+  --download-limit 5 \
+  --timeout 25 \
+  --delay 1 \
   --download-delay 1
 ```
 
