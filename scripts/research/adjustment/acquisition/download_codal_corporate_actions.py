@@ -399,6 +399,11 @@ def letter_matches_query_filter(letter: dict[str, Any], query_ids: set[str] | No
     return bool(hits & query_ids)
 
 
+def download_limit_reached(download_limit: int, newly_attempted_letters: int) -> bool:
+    """A download limit counts letters newly attempted, not verified resume reuses."""
+    return download_limit > 0 and newly_attempted_letters >= download_limit
+
+
 def letter_key(letter: dict[str, Any]) -> str:
     tracing = str(letter.get("TracingNo") or letter.get("tracingNo") or "").strip()
     if tracing:
@@ -1109,7 +1114,8 @@ def collect_symbol(symbol_info: dict[str, str], args: argparse.Namespace) -> dic
     # Download discovered primary reports and linked attachments, including
     # those discovered before a request-budget pause.
     download_count = 0  # letters with at least one saved download/candidate
-    letters_processed_count = 0  # enforces --download-limit per letter
+    letters_processed_count = 0  # all eligible letters visited, including verified resume reuses
+    letters_with_new_attempts_count = 0  # enforces --download-limit without starving later pages
     file_records: list[dict[str, Any]] = []
     for key, letter in sorted(discovered.items(), key=lambda item: str(item[0])):
         if not letter_matches_query_filter(letter, explicit_query_ids):
@@ -1134,7 +1140,7 @@ def collect_symbol(symbol_info: dict[str, str], args: argparse.Namespace) -> dic
 
         if args.dry_run:
             continue
-        if args.download_limit and letters_processed_count >= args.download_limit:
+        if download_limit_reached(args.download_limit, letters_with_new_attempts_count):
             break
         try:
             letter_manifest_path = letter_dir / "download_manifest.json"
@@ -1157,9 +1163,10 @@ def collect_symbol(symbol_info: dict[str, str], args: argparse.Namespace) -> dic
                 existing_records=existing_records,
             )
             letters_processed_count += 1
-
             new_attempts = [record for record in downloads if not record.get("_resume_reused")]
             reused_count = len(downloads) - len(new_attempts)
+            if new_attempts:
+                letters_with_new_attempts_count += 1
             if any(record.get("path") and record.get("status") in {"DOWNLOADED", "DOWNLOADED_CANDIDATE"}
                    for record in new_attempts):
                 download_count += 1
@@ -1220,6 +1227,7 @@ def collect_symbol(symbol_info: dict[str, str], args: argparse.Namespace) -> dic
         "discovered_unique_letters": len(discovered),
         "letters_downloaded_this_invocation": download_count,
         "letters_processed_this_invocation": letters_processed_count,
+        "letters_with_new_download_attempts_this_invocation": letters_with_new_attempts_count,
         "file_records_this_invocation": len(file_records),
         "query_progress": state.get("query_progress", {}),
         "output_directory": str(run_dir),
