@@ -96,3 +96,12 @@ def test_invalid_active_status_fails_closed(tmp_path):
     _write(path, [_row(1, instrument_status="I")])
     with pytest.raises(SelectionError, match="not active"):
         load_snapshot(path, "2026-12-27")
+
+
+def test_complexity_cohort_requires_actual_corporate_actions(tmp_path):
+    path = tmp_path / "no-actions.csv"
+    rows = [_row(i, corporate_action_count=0, corporate_action_types="") for i in range(1, 101)]
+    _write(path, rows)
+    snapshot, as_of, digest = load_snapshot(path, "2026-12-27")
+    with pytest.raises(SelectionError, match="CORPORATE_ACTION_COMPLEXITY"):
+        select_pilot(snapshot, as_of, digest)
