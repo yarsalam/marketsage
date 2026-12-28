@@ -53,6 +53,22 @@ class SourceParsingTests(unittest.TestCase):
             self.assertEqual(row["volume"], Decimal("778642302"))
             self.assertEqual(row["close"], Decimal("23640"))
 
+    def test_headered_a0_csv_from_tsetmc_downloader_is_supported(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "a0_history.csv"
+            path.write_text(
+                "date,high,low,open,last,volume,close\\n"
+                "20200101,110,90,100,105,1000,102\\n"
+                "20200102,220,190,200,210,2000,205\\n",
+                encoding="utf-8",
+            )
+            rows = load_a0(path)
+            self.assertEqual(len(rows), 2)
+            self.assertEqual(rows["2020-01-01"]["open"], Decimal("100"))
+            self.assertEqual(rows["2020-01-01"]["last"], Decimal("105"))
+            self.assertEqual(rows["2020-01-01"]["close"], Decimal("102"))
+            self.assertEqual(rows["2020-01-02"]["volume"], Decimal("2000"))
+
     def test_a0_zero_volume_is_preserved_as_zero(self):
         with tempfile.TemporaryDirectory() as tmp:
             path = Path(tmp) / "a0.csv"
