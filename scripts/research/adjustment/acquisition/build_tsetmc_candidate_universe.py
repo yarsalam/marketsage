@@ -106,11 +106,11 @@ def main() -> int:
     fields = ["symbol", "slug", "ins_code", "isin", "company_name", "market_code",
               "sector_code", "subsector_code", "candidate_status"]
     with args.output_csv.open("w", encoding="utf-8-sig", newline="") as stream:
-        writer = csv.DictWriter(stream, fieldnames=fields, lineterminator="\\n")
+        writer = csv.DictWriter(stream, fieldnames=fields, lineterminator="\n")
         writer.writeheader()
         writer.writerows(rows)
     args.summary_json.write_text(
-        json.dumps(summary, ensure_ascii=False, indent=2, sort_keys=True) + "\\n",
+        json.dumps(summary, ensure_ascii=False, indent=2, sort_keys=True) + "\n",
         encoding="utf-8",
     )
     print(json.dumps(summary, ensure_ascii=False, indent=2, sort_keys=True))
