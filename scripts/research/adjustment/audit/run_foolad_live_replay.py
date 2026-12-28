@@ -34,6 +34,62 @@ def nested_ins_codes(value: Any):
             yield from nested_ins_codes(item)
 
 
+def normalize_identity_text(value: Any) -> str:
+    """Normalize Persian/Arabic spelling and whitespace for identity comparisons."""
+    text = str(value or "").strip().replace("ي", "ی").replace("ك", "ک")
+    return "".join(text.split())
+
+
+def validate_identity_record(
+    record: dict[str, Any],
+    *,
+    ins_code: str,
+    expected_ticker: str,
+    expected_issuer: str,
+) -> dict[str, Any]:
+    """Validate the identity endpoint, whose insCode may be the sentinel '0'.
+
+    The endpoint is requested with the primary insCode, but its response can
+    expose a generic/sentinel insCode. In that case, require both the exact
+    ticker and issuer names; never accept a different non-zero insCode.
+    """
+    reported_ids = set(nested_ins_codes(record))
+    ticker = normalize_identity_text(record.get("lVal18AFC"))
+    issuer = normalize_identity_text(record.get("lVal30"))
+    ticker_ok = ticker == normalize_identity_text(expected_ticker)
+    issuer_ok = issuer == normalize_identity_text(expected_issuer)
+
+    if ins_code in reported_ids:
+        if not (ticker_ok and issuer_ok):
+            raise ValueError(
+                "Identity insCode matched but ticker/issuer did not: "
+                f"ticker={record.get('lVal18AFC')!r}, issuer={record.get('lVal30')!r}"
+            )
+        method = "exact_insCode_and_names"
+    elif reported_ids and reported_ids <= {"0"}:
+        if not (ticker_ok and issuer_ok):
+            raise ValueError(
+                "Identity endpoint returned sentinel insCode=0 and ticker/issuer "
+                "did not match the expected instrument: "
+                f"ticker={record.get('lVal18AFC')!r}, issuer={record.get('lVal30')!r}"
+            )
+        method = "sentinel_insCode_zero_verified_by_ticker_and_issuer"
+    else:
+        raise ValueError(
+            f"Identity reported conflicting insCode values {sorted(reported_ids)}; "
+            f"expected {ins_code}"
+        )
+
+    return {
+        "match_method": method,
+        "reported_ins_codes": sorted(reported_ids),
+        "ticker": record.get("lVal18AFC"),
+        "issuer": record.get("lVal30"),
+        "cIsin": record.get("cIsin"),
+        "instrumentID": record.get("instrumentID"),
+    }
+
+
 def read_csv_rows(path: Path) -> list[dict[str, str]]:
     with path.open("r", encoding="utf-8-sig", newline="") as stream:
         return list(csv.DictReader(stream))
@@ -123,9 +179,17 @@ def main() -> int:
             raise SystemExit(f"Missing/empty downloaded source files: {missing}")
 
         identity_envelope = json.loads(required_files["identity"].read_text(encoding="utf-8-sig"))
-        captured_ids = set(nested_ins_codes(identity_envelope.get("instrumentIdentity", {})))
-        if INS_CODE not in captured_ids:
-            raise SystemExit(f"Downloaded identity did not contain exact primary insCode {INS_CODE}: {sorted(captured_ids)}")
+        identity_record = identity_envelope.get("instrumentIdentity", {})
+        expected_identity = json.loads((SYMBOL_DIR / "identity.json").read_text(encoding="utf-8-sig"))
+        try:
+            identity_check = validate_identity_record(
+                identity_record,
+                ins_code=INS_CODE,
+                expected_ticker=expected_identity["ticker"],
+                expected_issuer=expected_identity["issuer_or_instrument_name"],
+            )
+        except (KeyError, TypeError, ValueError) as exc:
+            raise SystemExit(f"Downloaded identity validation failed: {exc}") from exc
 
         staged_symbol = temp_root / "foolad"
         staged_raw = staged_symbol / "raw" / "tsetmc"
@@ -169,7 +233,7 @@ def main() -> int:
                 for key, value in acquisition_manifest.get("sources", {}).items()
             },
             "a0_a1_cross_checks": cross_checks,
-            "exact_identity_match": INS_CODE in captured_ids,
+            "identity_validation": identity_check,
             "engine_version": result["engine_version"],
             "engine_status": result["status"],
             "production_approved": False,
