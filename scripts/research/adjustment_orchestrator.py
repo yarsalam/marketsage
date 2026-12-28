@@ -162,15 +162,35 @@ def execute(argv: list[str], cwd: Path, timeout: int, dry: bool = False) -> dict
             "stdout_tail": tail(result.stdout), "stderr_tail": tail(result.stderr)}
 
 
+def command_fingerprint(argv: list[str]) -> str:
+    canonical = json.dumps(argv, ensure_ascii=False, separators=(",", ":"))
+    return hashlib.sha256(canonical.encode("utf-8")).hexdigest()
+
+
 def run_stage(manifest: dict, name: str, argv: list[str], output: Path, root: Path,
               manifest_path: Path, history: Path, timeout: int, resume_safe: bool,
               resume: bool, dry: bool) -> None:
     previous = manifest.setdefault("stages", {}).get(name)
+    command_hash = command_fingerprint(argv)
     if previous and previous.get("status") == "SUCCEEDED":
         if not output.is_dir():
             raise PipelineError(f"{name} stage says SUCCEEDED but output is missing")
-        if not (resume and resume_safe):
-            return
+        expected_output = previous.get("output_fingerprint")
+        expected_command = previous.get("command_sha256")
+        if not expected_output or not expected_command:
+            raise PipelineError(
+                f"{name} successful stage has no integrity metadata; start a new run id"
+            )
+        actual_output = fingerprint(output)
+        if actual_output["sha256"] != expected_output:
+            raise PipelineError(
+                f"{name} output changed after successful capture; refusing to reuse it"
+            )
+        if command_hash != expected_command:
+            raise PipelineError(
+                f"{name} command changed after successful capture; start a new run id"
+            )
+        return
     if output.exists() and not resume_safe and not dry:
         raise PipelineError(f"{name} output exists but is incomplete; use a new run id")
     if not dry:
@@ -185,15 +205,25 @@ def run_stage(manifest: dict, name: str, argv: list[str], output: Path, root: Pa
         manifest["stages"][name] = result
         return
     manifest["stages"][name].update(result)
-    atomic_json(manifest_path, manifest)
-    append_event(history, {"at": now(), "run_id": manifest["run_id"],
-                           "stage": name, "state": result["status"]})
     if result["status"] != "SUCCEEDED":
+        atomic_json(manifest_path, manifest)
+        append_event(history, {"at": now(), "run_id": manifest["run_id"],
+                               "stage": name, "state": result["status"]})
         manifest.update({"state": "FAILED", "failed_stage": name, "completed_at": now()})
         atomic_json(manifest_path, manifest)
         raise PipelineError(f"{name} collector failed: {result.get('stderr_tail', result.get('error', ''))}")
     if not output.is_dir():
+        manifest["stages"][name]["status"] = "FAILED"
+        manifest["stages"][name]["error"] = f"successful command did not create {output}"
+        atomic_json(manifest_path, manifest)
+        append_event(history, {"at": now(), "run_id": manifest["run_id"],
+                               "stage": name, "state": "FAILED"})
         raise PipelineError(f"{name} reported success but did not create {output}")
+    manifest["stages"][name]["command_sha256"] = command_hash
+    manifest["stages"][name]["output_fingerprint"] = fingerprint(output)["sha256"]
+    atomic_json(manifest_path, manifest)
+    append_event(history, {"at": now(), "run_id": manifest["run_id"],
+                           "stage": name, "state": "SUCCEEDED"})
 
 
 def latest_approval(path: Path) -> dict:
