@@ -72,3 +72,16 @@ The previous local Git status showed untracked evidence and output directories, 
 ## Release boundary
 
 This work remains research-only. Do not enable a scheduler, auto-approve ledger events, publish adjusted data as accepted, activate investment outputs, or claim total-return validity as part of this audit.
+
+
+## CODAL document-processing gap and next implementation boundary
+
+The current CODAL collector v2.0.5 classifies raw payloads by signatures (PDF, JPEG, PNG, GIF, TIFF, ZIP and OLE) rather than trusting URL extensions or HTTP content-type. It preserves downloaded bytes and hashes, and discovers explicit attachment links from HTML/inline JavaScript. This is acquisition and byte-level validation only.
+
+It does not yet determine whether a PDF page has a usable text layer, OCR scanned PDFs/images, extract tables into provenance-bearing records, recursively inventory ZIP/OLE contents, or produce normalized evidence claims. A PDF that consists only of page images is currently still just a valid PDF container from the collector's perspective. The design boundary and proposed staged implementation are documented in `docs/research/CODAL_DOCUMENT_INGESTION_DESIGN.md`.
+
+Regression coverage now includes deliberately mismatched MIME/signature cases and a scanned-PDF marker case. These tests validate byte identification only; they do not claim OCR support or OCR accuracy.
+
+## Live replay artifact retention
+
+The Foolad live replay script now accepts optional `--keep-output PATH`. When supplied, it copies the complete temporary workspace (raw TSETMC capture, acquisition manifest, staged symbol inputs and V4 outputs) to the requested path and includes `retained_artifacts_path` in the printed summary. The destination must not already exist and must not be inside the temporary workspace. Default behavior remains ephemeral. Unit tests cover complete copying, no-overwrite behavior and rejection of nested destinations.
