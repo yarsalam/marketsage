@@ -579,8 +579,12 @@ def run(config_path: Path, run_id: str | None = None, resume: bool = False,
                          "state": final_state, "symbol_states": symbol_states,
                          "completed_at": now()})
         atomic_json(manifest_path, manifest)
-        append_event(history, {"at": now(), "run_id": run_id, "state": "COMPLETED",
-                               "recalculation_required": recalculate})
+        append_event(history, {"at": now(), "run_id": run_id, "state": final_state,
+                               "recalculation_required": recalculate,
+                               "symbol_blockers": sorted(
+                                   slug for slug, item in symbol_states.items()
+                                   if item.get("state") != "RESEARCH_OUTPUT_CAPTURED"
+                               ) if has_symbol_blockers else []})
         return manifest
 
 
