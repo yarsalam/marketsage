@@ -126,7 +126,7 @@ def main() -> int:
     args = parser.parse_args()
 
     result = inspect_pdf(args.pdf, max_bytes=args.max_bytes, max_pages=args.max_pages)
-    rendered = json.dumps(result, ensure_ascii=False, indent=2) + "\\n"
+    rendered = json.dumps(result, ensure_ascii=False, indent=2) + "\n"
     if args.output:
         args.output.write_text(rendered, encoding="utf-8")
     else:
