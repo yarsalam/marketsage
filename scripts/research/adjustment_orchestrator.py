@@ -549,6 +549,7 @@ def run(config_path: Path, run_id: str | None = None, resume: bool = False,
             append_event(history, {"at": now(), "run_id": run_id, "state": manifest["state"]})
             return manifest
 
+        output_fingerprints = {}
         if recalculate:
             reconcile = cfg.get("reconcile", {})
             adjustment = cfg.get("adjustment", {})
@@ -560,7 +561,6 @@ def run(config_path: Path, run_id: str | None = None, resume: bool = False,
                 append_event(history, {"at": now(), "run_id": run_id, "state": manifest["state"]})
                 return manifest
 
-            output_fingerprints = {}
             for symbol in symbols:
                 slug = safe_id(symbol["slug"])
                 if not symbol_recalculation_required.get(slug, False):
