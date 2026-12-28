@@ -78,7 +78,7 @@ jobs:
             marketsage_adjustment_engine_v6 \
             marketsage_adjustment_engine_v7 \
             scripts/research/adjustment_engine \
-            scripts/research/adjustment_orchestrator.py
+            scripts/research/adjustment_orchestrator.py \
             scripts/research/adjustment/acquisition
 
   live-acquisition-smoke:
