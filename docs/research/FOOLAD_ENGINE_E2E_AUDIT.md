@@ -172,4 +172,4 @@ A focused local resume procedure was added to `FOOLAD_LOCAL_SMOKE.md`. GitHub Ac
 
 ### CODAL resume limit correction
 
-Code review found that verified cached downloads were consuming the per-run download limit on resume. The limit now counts only letters that produce at least one new download attempt, so cached records cannot starve later category-7 discoveries. Two additional regression tests cover this behavior. CI for commit `27c73ae2a9cad7a98d950a660f51dda78d685ea3` is pending.
+Code review found that verified cached downloads were consuming the per-run download limit on resume. The limit now counts only letters that produce at least one new download attempt, so cached records cannot starve later category-7 discoveries. Two additional regression tests cover this behavior. GitHub Actions run `52289313919` for code-bearing commit `27c73ae2a9cad7a98d950a660f51dda78d685ea3` completed successfully; both the regression suite and compile step passed. A later documentation-only head is pending its own workflow run.
