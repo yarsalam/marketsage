@@ -28,6 +28,7 @@ The existing orchestrator tests are run by the current CI analysis job and passe
 ### Adjustment implementations
 
 - `marketsage_adjustment_engine_v4` is the strongest tracked OHLCV research candidate found in this audit. It takes explicit A0, daily JSON, PA JSON, SC JSON and ledger inputs; writes into a new output directory; preserves input hashes; audits A0/JSON discrepancies and non-trading observations; and refuses to overwrite an existing output.
+- V4 now accepts both the legacy headerless/semicolon A0 format and the headered newline CSV emitted by the TSETMC downloader. A regression test covers the downloader's exact header contract; before this fix, the downloader output could not be passed directly to V4.
 - V4 treats a unique positive TSETMC PA ratio as a **research-only** price factor. A date match to a ledger row is diagnostic, not proof that the PA observation and issuer event are the same economic event. Its output status is `RESEARCH_REVIEW_REQUIRED_NOT_PRODUCTION_APPROVED`.
 - V4 treats SC as a volume-basis input only and explicitly does not infer paid/free/mixed capital classification from share-count changes. This is safer than silently treating every SC-only event as a free capital increase, but it does not itself solve the event-economics problem.
 - `marketsage_adjustment_engine_v5` validates explicitly linked PA/SC cases and reconstructs selected theoretical ex-right prices; it is a validator, not a series calculator.
@@ -52,7 +53,7 @@ On the audited base commit, GitHub Actions run `52261458349` showed:
 - user backend: build passed, but Jest failed to compile `markets.service.spec.ts` because the test calls four methods not implemented on `MarketsService`;
 - the overall CI run failed.
 
-The current main CI workflow does not run the V4, V5, V6 and V7 adjustment test suites. Their presence in the repository is not evidence that they pass in CI.
+The current main CI workflow did not run the V4, V5, V6 and V7 adjustment test suites. This branch adds a dedicated regression workflow. On commit `d9ce3df`, 94 tests passed, including the committed-data Foolad V4 replay and the headered A0 CSV parser test; the package compile step also passed. A live TSETMC/CODAL acquisition smoke is being exercised separately.
 
 ## Local-only evidence boundary
 
