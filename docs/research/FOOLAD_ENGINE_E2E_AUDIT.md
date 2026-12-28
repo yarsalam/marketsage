@@ -225,3 +225,11 @@ The HTML and attachment are preserved separately. The raw report response must n
 ### Disposition and remaining gates
 
 This materially closes the narrow legal-registration-date evidence gap for the 2023-03 capital increase. It does not implement OCR, automatically approve the Event Ledger link, or validate the economics of all other SC events. No Event Ledger row is promoted, no production approval or scheduler activation is granted, and PR #89 remains draft and unmerged. Next work is to record this source-backed three-date reconciliation in a reviewable evidence structure, implement page-level PDF text-layer detection/OCR with provenance, and continue the independent PA/SC event-economics review.
+
+## Structured CODAL reconciliation regression — 2026-12-28
+
+The CODAL↔TSETMC evidence record is stored at `data/market-research/iran-equities/adjustment-evidence/foolad/codal/FOOLAD-CODAL-SC-2023-03.json`. Its source index and per-symbol README preserve the distinction between public repository metadata and owner-retained source bytes.
+
+A dedicated test module, `tests/test_foolad_codal_event_reconciliation.py`, verifies exact share-count/delta reconciliation, distinct meeting/legal-registration/provider dates, SHA-256 metadata shape and fail-closed review state. Its first CI run exposed a test-only floating-point exact-equality assertion (1.5094339622641508 versus the result of the same integer division). The assertion was corrected to use `math.isclose` with a 1e-12 relative tolerance; the underlying share counts and ratio were unchanged.
+
+Dedicated Adjustment Regression run `52294323119` on commit `ccfa763b239cdf38b4ed35913d990edcc845387c` completed successfully: **136 tests passed**, and adjustment-package compile step succeeded. This validates the evidence contract and regression suite, not OCR, Event Ledger promotion, factor acceptance or production approval.
