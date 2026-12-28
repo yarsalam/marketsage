@@ -167,4 +167,4 @@ The first live CODAL sample showed that the global five-request budget was consu
 - Omitting `--query-ids` preserves the previous default query order and download behavior. `--scope all` cannot be combined with a query subset.
 - Six regression tests cover focused selection, deterministic ordering/deduplication, unknown IDs, incompatible scope, query-hit filtering and unchanged default behavior.
 
-A focused local resume procedure was added to `FOOLAD_LOCAL_SMOKE.md`. The GitHub Actions run for this new code has not yet been observed/verified in this audit; do not describe the new tests as CI-passed until a run for this head is available. The feature does not alter Event Ledger data or any event acceptance state.
+A focused local resume procedure was added to `FOOLAD_LOCAL_SMOKE.md`. GitHub Actions run `52289130378` for head `85ed98be0453f47038530393f5022217f179d2a6` completed successfully: the full adjustment/evidence regression step and compile step both passed. The workflow summary does not expose a test count in the available run metadata, so no count is asserted here. The feature does not alter Event Ledger data or any event acceptance state.
