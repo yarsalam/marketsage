@@ -176,7 +176,7 @@ def select_pilot(rows: list[dict], as_of_date: str, source_sha256: str) -> dict:
         lambda r: "First selected symbol from this sector, ranked by turnover then market cap.")
 
     remaining = [r for r in rows if r["ins_code"] not in used]
-    complex_events = sorted(remaining, key=lambda r: (
+    complex_events = sorted((r for r in remaining if r["_corporate_action_count"] > 0), key=lambda r: (
         -r["_corporate_action_count"], -len(r["_action_types"]),
         -r["_data_gap_days"], r["ins_code"]
     ))
@@ -184,7 +184,9 @@ def select_pilot(rows: list[dict], as_of_date: str, source_sha256: str) -> dict:
         lambda r: "Highest historical corporate-action count; action-type diversity and gaps break ties.")
 
     remaining = [r for r in rows if r["ins_code"] not in used]
-    data_challenges = sorted(remaining, key=lambda r: (
+    data_challenges = sorted((r for r in remaining if
+                              r["_unresolved_event_count"] > 0 or r["_data_gap_days"] > 0
+                              or len(r["_coverage"]) < len(COVERAGE_SOURCES)), key=lambda r: (
         -r["_unresolved_event_count"], -r["_data_gap_days"],
         len(r["_coverage"]), -r["_corporate_action_count"], r["ins_code"]
     ))
