@@ -17,6 +17,7 @@ on:
       - "scripts/research/adjustment_orchestrator.py"
       - "tests/test_adjustment_orchestrator.py"
       - "tests/test_foolad_v4_committed_replay.py"
+      - "tests/test_foolad_codal_event_reconciliation.py"
       - "tests/test_pa_sc_validation.py"
       - "tests/test_v6_*.py"
       - "tests/test_v7_*.py"
@@ -34,6 +35,7 @@ on:
       - "scripts/research/adjustment_orchestrator.py"
       - "tests/test_adjustment_orchestrator.py"
       - "tests/test_foolad_v4_committed_replay.py"
+      - "tests/test_foolad_codal_event_reconciliation.py"
       - "tests/test_pa_sc_validation.py"
       - "tests/test_v6_*.py"
       - "tests/test_v7_*.py"
@@ -63,6 +65,7 @@ jobs:
             marketsage_adjustment_engine_v4/tests \
             scripts/research/adjustment/audit/test_run_foolad_live_replay.py \
             tests/test_foolad_v4_committed_replay.py \
+            tests/test_foolad_codal_event_reconciliation.py \
             scripts/research/adjustment/acquisition/test_tsetmc_historical_downloader.py \
             scripts/research/adjustment/acquisition/test_download_codal_v2_0_5.py \
             scripts/research/adjustment/acquisition/test_codal_downloader_v2_0_5_manifest_path_hotfix.py \
