@@ -62,6 +62,7 @@ jobs:
           python -m pytest -q \
             marketsage_adjustment_engine_v4/tests \
             tests/test_foolad_v4_committed_replay.py \
+            scripts/research/adjustment/acquisition/test_tsetmc_historical_downloader.py \
             tests/test_adjustment_orchestrator.py \
             tests/test_pa_sc_validation.py \
             tests/test_v6_core.py \
@@ -78,6 +79,7 @@ jobs:
             marketsage_adjustment_engine_v7 \
             scripts/research/adjustment_engine \
             scripts/research/adjustment_orchestrator.py
+            scripts/research/adjustment/acquisition
 
   live-acquisition-smoke:
     if: github.event_name == 'pull_request'
