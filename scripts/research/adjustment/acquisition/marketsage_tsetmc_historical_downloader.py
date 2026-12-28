@@ -278,8 +278,10 @@ def run_probe(args: argparse.Namespace) -> int:
     }
     failed = 0
     for name, url in urls.items():
+        print(f"PROBE_START {name}", flush=True)
         item = probe(url, args.timeout, args.retries, args.pace, metrics)
         result["sources"][name] = item
+        print(f"PROBE_RESULT {name} {item.get('result')}", flush=True)
         if item.get("result") != "HTTP_OK":
             failed += 1
     result["request_metrics"] = metrics
