@@ -21,7 +21,8 @@ on:
       - "scripts/research/adjustment/acquisition/test_inventory_codal_pdf.py"
       - "tests/test_pa_sc_validation.py"
       - "tests/test_v6_*.py"
-      - "tests/test_v7_*.py"\n      - "scripts/research/adjustment/acquisition/build_tsetmc_candidate_universe.py"
+      - "tests/test_v7_*.py"
+      - "scripts/research/adjustment/acquisition/build_tsetmc_candidate_universe.py"
       - ".github/workflows/adjustment-engine-regression.yml"
   pull_request:
     branches: [main, "research/**"]
@@ -81,7 +82,8 @@ jobs:
             tests/test_v7_adapter.py \
             tests/test_v7_adapter_gate.py \
             tests/test_v7_engine_adapter.py \
-            tests/test_v7_pipeline.py \\\n            tests/test_v7_engine_adapter.py \\\n            tests/test_v7_candidate_universe.py
+            tests/test_v7_pipeline.py \
+            tests/test_v7_candidate_universe.py
       - name: Compile adjustment packages
         run: |
           python -m compileall -q \
