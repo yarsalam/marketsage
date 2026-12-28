@@ -157,3 +157,55 @@ def test_success_exit_without_output_is_recorded_as_failed(tmp_path, monkeypatch
         run_stage(manifest, "capture", ["collector"], output, root, manifest_path,
                   history, 60, True, False, False)
     assert manifest["stages"]["capture"]["status"] == "FAILED"
+
+
+
+def _minimal_config():
+    return {
+        "schema_version": 1,
+        "collectors": {
+            "codal": {"argv": ["codal"]},
+            "tsetmc": {"argv": ["tsetmc"]},
+        },
+    }
+
+
+def test_config_loads_multi_symbol_csv_universe(tmp_path):
+    config_path = tmp_path / "orchestrator.json"
+    symbols_path = tmp_path / "universe.csv"
+    symbols_path.write_text(
+        "symbol,slug,ins_code\nفولاد,foolad,46348559193224090\nوغدیر,vaghdir,12345678901234567\n",
+        encoding="utf-8",
+    )
+    config = _minimal_config()
+    config["symbols_file"] = "universe.csv"
+    config_path.write_text(json.dumps(config, ensure_ascii=False), encoding="utf-8")
+    loaded = orchestrator.read_config(config_path)
+    assert [(x["symbol"], x["slug"], x["ins_code"]) for x in loaded["symbols"]] == [
+        ("فولاد", "foolad", "46348559193224090"),
+        ("وغدیر", "vaghdir", "12345678901234567"),
+    ]
+
+
+def test_config_rejects_duplicate_ins_codes_in_universe(tmp_path):
+    config_path = tmp_path / "orchestrator.json"
+    symbols_path = tmp_path / "universe.csv"
+    symbols_path.write_text(
+        "symbol,slug,ins_code\nفولاد,foolad,11111111111111111\nوغدیر,vaghdir,11111111111111111\n",
+        encoding="utf-8",
+    )
+    config = _minimal_config()
+    config["symbols_file"] = "universe.csv"
+    config_path.write_text(json.dumps(config, ensure_ascii=False), encoding="utf-8")
+    with pytest.raises(PipelineError, match="Duplicate instrument code"):
+        orchestrator.read_config(config_path)
+
+
+def test_config_rejects_inline_and_file_universes_together(tmp_path):
+    config_path = tmp_path / "orchestrator.json"
+    config = _minimal_config()
+    config["symbols"] = [{"symbol": "فولاد", "slug": "foolad", "ins_code": "46348559193224090"}]
+    config["symbols_file"] = "universe.csv"
+    config_path.write_text(json.dumps(config, ensure_ascii=False), encoding="utf-8")
+    with pytest.raises(PipelineError, match="either symbols or symbols_file"):
+        orchestrator.read_config(config_path)
