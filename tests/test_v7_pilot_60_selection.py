@@ -26,7 +26,7 @@ def _row(i: int, **overrides):
         "trading_days_20d": "20", "positive_volume_days_20d": "18",
         "corporate_action_count": str(i % 7), "corporate_action_types": "PA|SC" if i % 7 else "",
         "data_gap_days": str(i % 5), "unresolved_event_count": str(i % 3),
-        "source_coverage": "A0|A1|DAILY|PA|SC|CODAL",
+        "source_coverage": "A0|A1|DAILY|PA|SC|TSETMC_CODAL_MIRROR",
         "last_trade_date": "2026-12-27", "instrument_status": "A",
     }
     row.update({k: str(v) for k, v in overrides.items()})
