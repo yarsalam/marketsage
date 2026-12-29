@@ -100,6 +100,34 @@ class AutonomousFeedAdjustmentTests(unittest.TestCase):
             self.assertEqual(result["raw_volume_exact_match_count"], 3)
             self.assertTrue((out / "a1_validation_daily.csv").is_file())
 
+    def test_codal_summary_surfaces_failed_and_candidate_documents(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp) / "codal_archive"
+            run = root / "فولاد" / "runs" / "autonomous-resumable"
+            letters = run / "letters" / "123" / "capital-increase"
+            letters.mkdir(parents=True)
+            (run / "manifest.json").write_text(
+                '{"status":"COMPLETED","discovered_unique_letters":3,'
+                '"letters_downloaded_this_invocation":2}',
+                encoding="utf-8",
+            )
+            (run / "errors.jsonl").write_text('{"stage":"download","error":"timeout"}\\n',
+                                               encoding="utf-8")
+            (letters / "download_manifest.json").write_text(
+                '{"files":['
+                '{"status":"REJECTED_OR_FAILED"},'
+                '{"status":"DOWNLOADED_CANDIDATE"},'
+                '{"status":"NO_FILE_LINKS_FOUND"}]}',
+                encoding="utf-8",
+            )
+            result = MODULE.codal_letter_summary(root, "فولاد")
+            self.assertEqual(result["status"], "COMPLETED")
+            self.assertEqual(result["letters"], 3)
+            self.assertEqual(result["failed_files"], 1)
+            self.assertEqual(result["candidate_files"], 1)
+            self.assertEqual(result["no_attachment_links"], 1)
+            self.assertEqual(result["error_records"], 1)
+
     def test_chart_parser_rejects_duplicate_or_unsorted_dates(self):
         with tempfile.TemporaryDirectory() as tmp:
             path = Path(tmp) / "chart.txt"
