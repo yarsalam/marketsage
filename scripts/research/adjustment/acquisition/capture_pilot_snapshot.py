@@ -252,7 +252,7 @@ def derive_row(candidate: dict, bodies: dict, as_of: date) -> dict:
     info = bodies.get("INFO") or {}
     codal = bodies.get("CODAL") or []
 
-    # Verify provider identity when fields are supplied; absence is a QA gap.
+    # Identity and sector must be explicitly verified before a symbol enters the snapshot.
     provider_isin = first_value(identity, ("cIsin", "cisin", "ISIN"))
     provider_code = first_value(info, ("insCode", "inscode", "InsCode")) or first_value(identity, ("insCode", "inscode", "InsCode"))
     provider_sector = first_value(identity, ("cSecVal", "csecval", "sectorCode")) or first_value(info, ("cSecVal", "csecval", "sectorCode"))
@@ -374,7 +374,7 @@ def main() -> int:
         manifest = {"schema": "marketsage.pilot.snapshot.capture.v1", "as_of_date": as_of.isoformat(),
                     "started_at_utc": datetime.now(timezone.utc).isoformat(),
                     "catalog_sha256": catalog_digest, "candidate_count": len(rows),
-                    "completed": [], "blocked": {}, "warnings": {}, "raw_sources": {},
+                    "completed": [], "inactive": [], "blocked": {}, "warnings": {}, "raw_sources": {},
                     "production_approved": False}
     if last_path.exists():
         stored_last_raw = last_path.read_bytes()
@@ -393,7 +393,11 @@ def main() -> int:
             derived = derive_row(candidate, bodies, as_of)
             derived["_capture_errors"] = errors
             derived["_capture_warnings"] = warnings
-            output_rows.append(derived)
+            if derived["instrument_status"] == "A":
+                output_rows.append(derived)
+                manifest["inactive"] = sorted(set(manifest.get("inactive", [])) - {candidate["slug"]})
+            else:
+                manifest["inactive"] = sorted(set(manifest.get("inactive", [])) | {candidate["slug"]})
             manifest["completed"] = sorted(set(manifest["completed"]) | {candidate["slug"]})
             manifest["blocked"].pop(candidate["slug"], None)
             manifest.setdefault("raw_sources", {})[candidate["slug"]] = artifacts
@@ -414,9 +418,11 @@ def main() -> int:
             writer.writerow({key: row.get(key, "") for key in FIELDS})
     manifest["finished_at_utc"] = datetime.now(timezone.utc).isoformat()
     manifest["metrics_rows"] = len(output_rows)
+    manifest["active_candidate_count"] = len(output_rows)
+    manifest["inactive_candidate_count"] = len(manifest.get("inactive", []))
     manifest["status"] = "CAPTURE_COMPLETE_WITH_BLOCKERS" if manifest["blocked"] else ("CAPTURE_COMPLETE_WITH_WARNINGS" if manifest.get("warnings") else "CAPTURE_COMPLETE")
     atomic_json(manifest_path, manifest)
-    print(json.dumps({k: manifest[k] for k in ("status", "as_of_date", "candidate_count", "metrics_rows", "blocked")}, ensure_ascii=False, indent=2))
+    print(json.dumps({k: manifest[k] for k in ("status", "as_of_date", "candidate_count", "active_candidate_count", "inactive_candidate_count", "metrics_rows", "blocked")}, ensure_ascii=False, indent=2))
     return 0 if not manifest["blocked"] else 2
 
 
