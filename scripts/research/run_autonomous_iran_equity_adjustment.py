@@ -356,6 +356,11 @@ def main() -> int:
                 report["gaps"].append({"source": "TSETMC_A1", "gap": "A0_A1_DATE_SET_MISMATCH",
                                        "a0_only": len(set(a0_dates) - set(a1_dates)),
                                        "a1_only": len(set(a1_dates) - set(a0_dates))})
+            if "feed_based" in report["adjustment"]:
+                report["adjustment"]["a1_validation"] = validate_against_a1(
+                    run_dir / "adjustment" / "provisional_adjusted_ohlcv.csv",
+                    a1_rows, run_dir / "adjustment"
+                )
         except Exception as exc:
             report["gaps"].append({"source": "TSETMC_A1", "gap": "A1_PARSE_FAILED", "detail": str(exc)})
     elif not a1_path.is_file():
