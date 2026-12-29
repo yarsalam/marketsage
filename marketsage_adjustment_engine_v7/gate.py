@@ -10,6 +10,7 @@ from .contracts import (
     EventDateKind, SourceKind, SourceObservation,
 )
 from .capital_increase_review import ReviewedCapitalIncreaseMechanics, CapitalIncreaseSource
+from .rights_subscription_review import ReviewedRightsSubscriptionMechanics
 
 @dataclass(frozen=True, slots=True)
 class GateResult:
@@ -19,7 +20,7 @@ class GateResult:
     reasons: Tuple[str, ...]
     factor: Decimal | None = None
     decision_id: str | None = None
-    approved_output: ApprovedPriceFactor | ApprovedVolumeFactor | ApprovedCashflow | ReviewedCapitalIncreaseMechanics | None = None
+    approved_output: ApprovedPriceFactor | ApprovedVolumeFactor | ApprovedCashflow | ReviewedCapitalIncreaseMechanics | ReviewedRightsSubscriptionMechanics | None = None
 
 class EvidenceGate:
     """Approves only fully evidenced, uniquely resolved decisions for one observation."""
@@ -288,6 +289,97 @@ class EvidenceGate:
             components=tuple(components),
             evidence_ids=ordered_ids,
             evidence_hashes=tuple(sorted({evidence_by_id[x].sha256 for x in ordered_ids})),
+        )
+        return GateResult(True, event.event_id, dimension, (), None, decision.decision_id, output)
+
+    def review_rights_subscription_mechanics(self, event, observation, records, evidence_refs=()):
+        """Review rights/subscription terms as evidence only; never calculate a factor."""
+        records, evidence_refs = tuple(records), tuple(evidence_refs)
+        dimension = DecisionDimension.RIGHTS_SUBSCRIPTION_MECHANICS
+        reasons = []
+        if not isinstance(event, CorporateActionEvent) or not isinstance(observation, SourceObservation):
+            return GateResult(False, getattr(event, "event_id", ""), dimension,
+                              ("INVALID_EVENT_OR_OBSERVATION_TYPE",))
+        if event.event_type not in {"RIGHTS_ISSUE", "RIGHTS_SUBSCRIPTION"}:
+            reasons.append("UNSUPPORTED_RIGHTS_SUBSCRIPTION_EVENT_TYPE")
+        if observation.source_kind not in {SourceKind.CODAL, SourceKind.ISSUER_NOTICE}:
+            reasons.append("WRONG_SOURCE_KIND:EXPECTED_CODAL_OR_ISSUER_NOTICE")
+        if observation.observation_id not in event.source_observation_ids:
+            reasons.append("OBSERVATION_NOT_LINKED_TO_EVENT")
+        if observation.instrument != event.instrument:
+            reasons.append("INSTRUMENT_IDENTITY_MISMATCH")
+        evidence_by_id = {}
+        for item in evidence_refs:
+            if not isinstance(item, EvidenceReference):
+                reasons.append("INVALID_EVIDENCE_REFERENCE_TYPE")
+                continue
+            if item.evidence_id in evidence_by_id:
+                reasons.append(f"DUPLICATE_EVIDENCE_ID:{item.evidence_id}")
+            evidence_by_id[item.evidence_id] = item
+        accepted = {}
+        for required in (DecisionDimension.EVENT_CLASSIFICATION, DecisionDimension.SOURCE_LINK,
+                         DecisionDimension.EVIDENCE_QUALITY, dimension):
+            decision, errors = self._check(records, event.event_id, required, evidence_by_id)
+            reasons.extend(errors)
+            if decision is not None:
+                accepted[required] = decision
+        self._validate_decision_payloads(accepted, event, observation, reasons)
+        decision = accepted.get(dimension)
+        if decision is None:
+            return GateResult(False, event.event_id, dimension, tuple(dict.fromkeys(reasons)))
+        payload = decision.payload
+        try:
+            offered = Decimal(str(payload["offered_rights_shares"]))
+            ratio_num = Decimal(str(payload["entitlement_numerator"]))
+            ratio_den = Decimal(str(payload["entitlement_denominator"]))
+            subscription_price = Decimal(str(payload["subscription_price_irr"]))
+            nominal_value = Decimal(str(payload["nominal_value_irr"]))
+            if any(not x.is_finite() or x <= 0 for x in
+                   (offered, ratio_num, ratio_den, subscription_price, nominal_value)):
+                raise ValueError
+        except (KeyError, InvalidOperation, TypeError, ValueError):
+            reasons.append("INVALID_OR_MISSING_RIGHTS_SUBSCRIPTION_NUMERIC_TERMS")
+            offered = ratio_num = ratio_den = subscription_price = nominal_value = None
+        if subscription_price is not None and nominal_value is not None and subscription_price < nominal_value:
+            reasons.append("SUBSCRIPTION_PRICE_BELOW_NOMINAL_VALUE_REQUIRES_EXPLICIT_REVIEW")
+        dates = {}
+        for kind in (EventDateKind.RIGHTS_START_DATE, EventDateKind.RIGHTS_END_DATE,
+                     EventDateKind.SUBSCRIPTION_DEADLINE, EventDateKind.REGISTRATION_DATE):
+            matches = [item for item in event.typed_dates if item.kind is kind]
+            if len(matches) > 1:
+                reasons.append(f"DUPLICATE_TYPED_RIGHTS_DATE:{kind.value}")
+            if len(matches) == 1:
+                dates[kind.value] = matches[0]
+                if not set(matches[0].evidence_ids).issubset(set(decision.evidence_ids)):
+                    reasons.append(f"RIGHTS_DECISION_MISSING_DATE_EVIDENCE:{kind.value}")
+                if any(ref not in evidence_by_id for ref in matches[0].evidence_ids):
+                    reasons.append(f"UNRESOLVED_RIGHTS_DATE_EVIDENCE:{kind.value}")
+        start, end = dates.get(EventDateKind.RIGHTS_START_DATE.value), dates.get(EventDateKind.RIGHTS_END_DATE.value)
+        deadline = dates.get(EventDateKind.SUBSCRIPTION_DEADLINE.value)
+        if start is None or end is None or deadline is None:
+            reasons.append("REQUIRES_RIGHTS_START_END_AND_SUBSCRIPTION_DEADLINE")
+        elif not (start.value <= end.value <= deadline.value):
+            reasons.append("INVALID_RIGHTS_SUBSCRIPTION_DATE_ORDER")
+        if reasons:
+            return GateResult(False, event.event_id, dimension, tuple(dict.fromkeys(reasons)))
+        all_ids = set()
+        for item in accepted.values():
+            all_ids.update(item.evidence_ids)
+        for item in dates.values():
+            all_ids.update(item.evidence_ids)
+        ordered = tuple(sorted(all_ids))
+        output = ReviewedRightsSubscriptionMechanics(
+            event_id=event.event_id, instrument_hash=event.instrument.identity_hash,
+            observation_id=observation.observation_id, decision_id=decision.decision_id,
+            offered_rights_shares=offered, entitlement_numerator=ratio_num,
+            entitlement_denominator=ratio_den, subscription_price_irr=subscription_price,
+            nominal_value_irr=nominal_value,
+            rights_start_date=start.value, rights_end_date=end.value,
+            subscription_deadline=deadline.value,
+            registration_date=dates.get(EventDateKind.REGISTRATION_DATE.value).value
+                if dates.get(EventDateKind.REGISTRATION_DATE.value) else None,
+            evidence_ids=ordered,
+            evidence_hashes=tuple(sorted({evidence_by_id[x].sha256 for x in ordered})),
         )
         return GateResult(True, event.event_id, dimension, (), None, decision.decision_id, output)
 
