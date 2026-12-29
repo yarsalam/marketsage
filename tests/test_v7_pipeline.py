@@ -18,14 +18,20 @@ def bundle_data():
              "sha256": "a" * 64, "retrieved_at": "2026-01-01T00:00:00+00:00"},
             {"evidence_id": "edate", "source_kind": "CODAL", "locator": "codal://date",
              "sha256": "b" * 64, "retrieved_at": "2026-01-01T00:00:00+00:00"},
+            {"evidence_id": "emechanics", "source_kind": "CODAL", "locator": "codal://capital-mechanics",
+             "sha256": "d" * 64, "retrieved_at": "2026-01-01T00:00:00+00:00"},
+            {"evidence_id": "ecomponent", "source_kind": "CODAL", "locator": "codal://retained-earnings",
+             "sha256": "e" * 64, "retrieved_at": "2026-01-01T00:00:00+00:00"},
         ],
         "observations": [
             {"observation_id": "pa1", "source_kind": "PA", "provider_date": "2024-01-02",
-             "payload_sha256": "c" * 64, "source_locator": "tsetmc://pa1"}
+             "payload_sha256": "c" * 64, "source_locator": "tsetmc://pa1"},
+            {"observation_id": "codal1", "source_kind": "CODAL", "provider_date": "2024-01-01",
+             "payload_sha256": "f" * 64, "source_locator": "codal://capital-increase/evt1"}
         ],
         "events": [{
             "event_id": "evt1", "event_type": "CAPITAL_INCREASE",
-            "source_observation_ids": ["pa1"],
+            "source_observation_ids": ["pa1", "codal1"],
             "typed_dates": [{"value": "2024-01-03", "kind": "FIRST_AFFECTED_SESSION",
                              "evidence_ids": ["edate"]}],
         }],
@@ -35,7 +41,7 @@ def bundle_data():
              "evidence_ids": ["e1"], "payload": {"event_type": "CAPITAL_INCREASE"}},
             {"decision_id": "d-link", "subject_id": "evt1", "dimension": "SOURCE_LINK",
              "outcome": "MANUALLY_VERIFIED", "actor": "reviewer", "rationale": "reviewed",
-             "evidence_ids": ["e1"], "payload": {"event_id": "evt1", "observation_id": "pa1"}},
+             "evidence_ids": ["e1"], "payload": {"event_id": "evt1", "observation_ids": ["pa1", "codal1"]}},
             {"decision_id": "d-date", "subject_id": "evt1", "dimension": "LEGAL_DATE_MAPPING",
              "outcome": "MANUALLY_VERIFIED", "actor": "reviewer", "rationale": "reviewed",
              "evidence_ids": ["e1", "edate"],
@@ -46,6 +52,14 @@ def bundle_data():
             {"decision_id": "d-factor", "subject_id": "evt1", "dimension": "PRICE_FACTOR",
              "outcome": "MANUALLY_VERIFIED", "actor": "reviewer", "rationale": "reviewed",
              "evidence_ids": ["e1"], "payload": {"factor": "0.5"}},
+            {"decision_id": "d-mechanics", "subject_id": "evt1",
+             "dimension": "CAPITAL_INCREASE_MECHANICS", "outcome": "MANUALLY_VERIFIED",
+             "actor": "reviewer", "rationale": "funding composition reconciled",
+             "evidence_ids": ["emechanics", "ecomponent"],
+             "payload": {"currency": "IRR", "total_increase_amount": "300000000000",
+                         "components": [{"source": "RETAINED_EARNINGS",
+                                         "amount": "300000000000",
+                                         "evidence_ids": ["ecomponent"]}]}},
         ],
     }
 
@@ -71,6 +85,9 @@ def test_v7_gate_adapter_and_research_publish(tmp_path):
     manifest = json.loads((workspace / "pipeline_manifest.json").read_text(encoding="utf-8"))
     assert manifest["approved_price_factors"] == 1
     assert manifest["approved_cashflows"] == 0
+    assert manifest["reviewed_capital_increase_mechanics"] == 1
+    mechanics = json.loads((workspace / "reviewed-capital-increase-mechanics.json").read_text(encoding="utf-8"))
+    assert mechanics[0]["mechanism"] == "RETAINED_EARNINGS"
     assert manifest["total_return_computed"] is False
     assert manifest["total_return_status"] == "NOT_COMPUTED_NO_VERIFIED_CASHFLOW_SERIES"
     assert (workspace / "total-return.csv").exists() is False
@@ -267,3 +284,18 @@ def test_v7_pipeline_publishes_total_return_only_from_approved_cashflows(tmp_pat
     assert publish(SimpleNamespace(input_dir=str(workspace), output_dir=str(target))) == 0
     assert (target / "total-return.csv").is_file()
     assert (target / "approved-cashflows.json").is_file()
+
+
+
+def test_v7_pipeline_blocks_capital_increase_without_mechanics_review(tmp_path):
+    bundle, raw = create_inputs(tmp_path)
+    data = json.loads(bundle.read_text(encoding="utf-8"))
+    data["decisions"] = [
+        item for item in data["decisions"]
+        if item["dimension"] != "CAPITAL_INCREASE_MECHANICS"
+    ]
+    bundle.write_text(json.dumps(data, ensure_ascii=False), encoding="utf-8")
+    result = run(SimpleNamespace(bundle=str(bundle), raw_csv=str(raw),
+                                 output_dir=str(tmp_path / "blocked"),
+                                 symbol="فولاد", ins_code="46348559193224090"))
+    assert result == 2
