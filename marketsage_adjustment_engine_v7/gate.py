@@ -4,7 +4,7 @@ from datetime import date
 from decimal import Decimal, InvalidOperation
 from typing import Iterable, Tuple
 from .contracts import (
-    ApprovedPriceFactor, ApprovedVolumeFactor, CorporateActionEvent,
+    ApprovedCashflow, ApprovedPriceFactor, ApprovedVolumeFactor, CorporateActionEvent,
     DecisionDimension, DecisionOutcome, DecisionRecord, EvidenceReference,
     EventDateKind, SourceKind, SourceObservation,
 )
@@ -17,7 +17,7 @@ class GateResult:
     reasons: Tuple[str, ...]
     factor: Decimal | None = None
     decision_id: str | None = None
-    approved_output: ApprovedPriceFactor | ApprovedVolumeFactor | None = None
+    approved_output: ApprovedPriceFactor | ApprovedVolumeFactor | ApprovedCashflow | None = None
 
 class EvidenceGate:
     """Approves only fully evidenced, uniquely resolved decisions for one observation."""
@@ -153,6 +153,115 @@ class EvidenceGate:
     def approve_volume_factor(self, event, observation, records, evidence_refs=()):
         return self._approve(event, observation, records, evidence_refs, SourceKind.SC,
                              DecisionDimension.VOLUME_FACTOR, ApprovedVolumeFactor)
+
+    def approve_cashflow(self, event, observation, records, evidence_refs=()):
+        """Approve a CODAL/issuer-evidenced cash dividend without using PA/SC factors."""
+        records, evidence_refs = tuple(records), tuple(evidence_refs)
+        dimension = DecisionDimension.CASHFLOW
+        reasons = []
+        if not isinstance(event, CorporateActionEvent) or not isinstance(observation, SourceObservation):
+            return GateResult(False, getattr(event, "event_id", ""), dimension,
+                              ("INVALID_EVENT_OR_OBSERVATION_TYPE",))
+        if observation.source_kind not in {SourceKind.CODAL, SourceKind.ISSUER_NOTICE}:
+            reasons.append("WRONG_SOURCE_KIND:EXPECTED_CODAL_OR_ISSUER_NOTICE")
+        if observation.observation_id not in event.source_observation_ids:
+            reasons.append("OBSERVATION_NOT_LINKED_TO_EVENT")
+        if observation.instrument != event.instrument:
+            reasons.append("INSTRUMENT_IDENTITY_MISMATCH")
+
+        evidence_by_id = {}
+        for evidence in evidence_refs:
+            if not isinstance(evidence, EvidenceReference):
+                reasons.append("INVALID_EVIDENCE_REFERENCE_TYPE")
+                continue
+            if evidence.evidence_id in evidence_by_id:
+                reasons.append(f"DUPLICATE_EVIDENCE_ID:{evidence.evidence_id}")
+            evidence_by_id[evidence.evidence_id] = evidence
+
+        accepted = {}
+        for required_dimension in (
+            DecisionDimension.EVENT_CLASSIFICATION,
+            DecisionDimension.SOURCE_LINK,
+            DecisionDimension.EVIDENCE_QUALITY,
+            DecisionDimension.CASHFLOW,
+        ):
+            decision, errors = self._check(records, event.event_id, required_dimension, evidence_by_id)
+            reasons.extend(errors)
+            if decision is not None:
+                accepted[required_dimension] = decision
+
+        self._validate_decision_payloads(accepted, event, observation, reasons)
+        ex_dates = [x for x in event.typed_dates if x.kind is EventDateKind.EX_DATE]
+        payment_dates = [x for x in event.typed_dates if x.kind is EventDateKind.PAYMENT_DATE]
+        if len(ex_dates) != 1:
+            reasons.append("REQUIRES_EXACTLY_ONE_EX_DATE")
+        if len(payment_dates) != 1:
+            reasons.append("REQUIRES_EXACTLY_ONE_PAYMENT_DATE")
+
+        decision = accepted.get(DecisionDimension.CASHFLOW)
+        if decision is None:
+            return GateResult(False, event.event_id, dimension, tuple(dict.fromkeys(reasons)))
+        payload = decision.payload
+        if event.event_type != "CASH_DIVIDEND":
+            reasons.append("UNSUPPORTED_CASHFLOW_EVENT_TYPE")
+        if payload.get("flow_type") != "CASH_DIVIDEND":
+            reasons.append("UNSUPPORTED_CASHFLOW_PAYLOAD_TYPE")
+        if len(ex_dates) == 1 and payload.get("entitlement_date") != ex_dates[0].value.isoformat():
+            reasons.append("CASHFLOW_ENTITLEMENT_DATE_MISMATCH")
+        if len(payment_dates) == 1 and payload.get("payment_date") != payment_dates[0].value.isoformat():
+            reasons.append("CASHFLOW_PAYMENT_DATE_MISMATCH")
+        if len(ex_dates) == 1 and len(payment_dates) == 1:
+            if payment_dates[0].value < ex_dates[0].value:
+                reasons.append("PAYMENT_DATE_PRECEDES_ENTITLEMENT_DATE")
+            required_date_evidence = set(ex_dates[0].evidence_ids) | set(payment_dates[0].evidence_ids)
+            if not required_date_evidence.issubset(set(decision.evidence_ids)):
+                reasons.append("CASHFLOW_DECISION_MISSING_DATE_EVIDENCE")
+
+        try:
+            amount = Decimal(str(payload["amount_per_share"]))
+            if not amount.is_finite() or amount <= 0:
+                raise ValueError
+        except (KeyError, InvalidOperation, TypeError, ValueError):
+            reasons.append("INVALID_OR_MISSING_CASH_DIVIDEND_AMOUNT")
+            amount = None
+        currency = str(payload.get("currency", "")).strip().upper()
+        if not currency:
+            reasons.append("MISSING_CASHFLOW_CURRENCY")
+        direction = str(payload.get("direction", "")).strip().upper()
+        if direction != "TO_INVESTOR":
+            reasons.append("UNSUPPORTED_CASHFLOW_DIRECTION")
+
+        if reasons or amount is None or len(ex_dates) != 1 or len(payment_dates) != 1:
+            return GateResult(False, event.event_id, dimension, tuple(dict.fromkeys(reasons)))
+
+        evidence_ids = set()
+        for required_dimension in (
+            DecisionDimension.EVENT_CLASSIFICATION,
+            DecisionDimension.SOURCE_LINK,
+            DecisionDimension.EVIDENCE_QUALITY,
+            DecisionDimension.CASHFLOW,
+        ):
+            evidence_ids.update(accepted[required_dimension].evidence_ids)
+        evidence_ids.update(ex_dates[0].evidence_ids)
+        evidence_ids.update(payment_dates[0].evidence_ids)
+        ordered_ids = tuple(sorted(evidence_ids))
+        output = ApprovedCashflow(
+            event_id=event.event_id,
+            amount_per_share=amount,
+            currency=currency,
+            direction=direction,
+            entitlement_date=ex_dates[0].value,
+            payment_date=payment_dates[0].value,
+            decision_id=decision.decision_id,
+            instrument_hash=event.instrument.identity_hash,
+            observation_id=observation.observation_id,
+            evidence_ids=ordered_ids,
+            evidence_hashes=tuple(sorted({evidence_by_id[x].sha256 for x in ordered_ids})),
+            flow_type="CASH_DIVIDEND",
+            policy_version="v7.2",
+        )
+        return GateResult(True, event.event_id, dimension, (), output.amount_per_share,
+                          output.decision_id, output)
 
     def _approve(self, event: CorporateActionEvent, observation: SourceObservation,
                  records: Iterable[DecisionRecord], evidence_refs: Iterable[EvidenceReference],
