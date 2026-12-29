@@ -118,3 +118,33 @@ def test_evidence_index_preserves_codal_metadata_and_file_validation(tmp_path):
     assert index["downloaded_file_count"] == 1
     assert index["letters"][0]["legal_event_classification"] == "NOT_REVIEWED"
     assert index["files"][0]["sha256"] == "a" * 64
+
+
+
+def test_transient_network_failure_is_symbol_scoped_not_global_blocker(tmp_path):
+    symbols = _selection()["selected_symbols"]
+    root = tmp_path / "codal"
+    run_id = "pilot-20261229"
+    from scripts.research.adjustment.acquisition.download_codal_corporate_actions import safe_component, QUERY_PLAN
+
+    first_dir = root / safe_component(symbols[0]["symbol"]) / "runs" / safe_component(run_id)
+    first_dir.mkdir(parents=True)
+    (first_dir / "manifest.json").write_text(json.dumps({
+        "status": "PAUSED_NETWORK_OR_PARSE_ERROR",
+        "stopped_reason": "temporary connection reset",
+        "query_progress": {QUERY_PLAN[0]["id"]: {"completed": True}},
+    }), encoding="utf-8")
+
+    second_dir = root / safe_component(symbols[1]["symbol"]) / "runs" / safe_component(run_id)
+    second_dir.mkdir(parents=True)
+    (second_dir / "manifest.json").write_text(json.dumps({
+        "status": "COMPLETED",
+        "query_progress": {item["id"]: {"completed": True} for item in QUERY_PLAN},
+    }), encoding="utf-8")
+
+    state = inspect_progress(symbols, root, run_id)
+    assert state["status"] == "CODAL_ACQUISITION_INCOMPLETE"
+    assert state["complete_count"] == 1
+    assert state["retryable_count"] == 1
+    assert state["failed_count"] == 0
+    assert symbols[0]["symbol"] in state["incomplete_symbols"]
