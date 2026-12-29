@@ -104,6 +104,44 @@ def test_v7_pipeline_blocks_codal_only_unsupported_event_instead_of_silently_ski
                             symbol="فولاد", ins_code="46348559193224090"))
 
 
+def test_v7_pipeline_blocks_known_unsupported_event_even_with_pa_sc_observation(tmp_path):
+    bundle, raw = create_inputs(tmp_path)
+    data = json.loads(bundle.read_text(encoding="utf-8"))
+    data["events"][0]["event_type"] = "RIGHTS_ISSUE"
+    data["decisions"][0]["payload"]["event_type"] = "RIGHTS_ISSUE"
+    bundle.write_text(json.dumps(data, ensure_ascii=False), encoding="utf-8")
+
+    with pytest.raises(PipelineInputError, match="UNSUPPORTED_CORPORATE_ACTION_TYPE:RIGHTS_ISSUE"):
+        run(SimpleNamespace(bundle=str(bundle), raw_csv=str(raw), output_dir=str(tmp_path / "out"),
+                            symbol="فولاد", ins_code="46348559193224090"))
+
+
+def test_v7_pipeline_blocks_unknown_event_type_even_with_pa_observation(tmp_path):
+    bundle, raw = create_inputs(tmp_path)
+    data = json.loads(bundle.read_text(encoding="utf-8"))
+    data["events"][0]["event_type"] = "UNRECOGNIZED_ACTION"
+    data["decisions"][0]["payload"]["event_type"] = "UNRECOGNIZED_ACTION"
+    bundle.write_text(json.dumps(data, ensure_ascii=False), encoding="utf-8")
+
+    with pytest.raises(PipelineInputError, match="UNKNOWN_CORPORATE_ACTION_TYPE"):
+        run(SimpleNamespace(bundle=str(bundle), raw_csv=str(raw), output_dir=str(tmp_path / "out"),
+                            symbol="فولاد", ins_code="46348559193224090"))
+
+
+def test_event_taxonomy_exposes_known_types_and_only_two_processing_paths():
+    from marketsage_adjustment_engine_v7.event_taxonomy import (
+        CorporateActionType, ProcessingPath, event_type_catalog, resolve_event_type,
+    )
+
+    assert resolve_event_type("CASH_DIVIDEND").processing_path is ProcessingPath.CASHFLOW_GATE
+    assert resolve_event_type("capital_increase").processing_path is ProcessingPath.PA_SC_FACTOR_GATE
+    rights = next(item for item in event_type_catalog()
+                  if item["event_type"] == CorporateActionType.RIGHTS_ISSUE.value)
+    assert rights["processing_path"] == ProcessingPath.EVIDENCE_ONLY_UNSUPPORTED.value
+    with pytest.raises(ValueError, match="UNSUPPORTED_CORPORATE_ACTION_TYPE"):
+        resolve_event_type("RIGHTS_ISSUE")
+
+
 def test_v7_pipeline_rejects_cross_instrument_bundle(tmp_path):
     bundle, raw = create_inputs(tmp_path)
     data = json.loads(bundle.read_text(encoding="utf-8"))
