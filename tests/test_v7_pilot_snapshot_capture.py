@@ -68,3 +68,23 @@ def test_live_sector_mismatch_is_rejected():
     }
     with pytest.raises(CaptureError, match="sector code differs"):
         derive_row(candidate, bodies, date(2026, 12, 27))
+
+
+def test_live_nested_subsector_matches_catalog_sector_code():
+    candidate = {
+        "symbol": "فولاد", "slug": "ins-46348559193224090",
+        "ins_code": "46348559193224090", "isin": "IRO1FOLD0009",
+        "company_name": "فولاد مبارکه اصفهان", "sector_code": "2710",
+    }
+    a0 = [{"date": date(2026, 12, 27), "volume": 100, "close": 1000}]
+    row = derive_row(candidate, {
+        "A0": a0, "A1": a0, "DAILY": [], "PA": [], "SC": [],
+        "IDENTITY": {
+            "insCode": "46348559193224090", "cIsin": "IRO1FOLD0009",
+            "sector": {"cSecVal": "27 "},
+            "subSector": {"cSoSecVal": 2710},
+        },
+        "INFO": {"insCode": "46348559193224090", "zTitad": 800000000000},
+    }, date(2026, 12, 27))
+    assert row["sector_code"] == "2710"
+    assert row["market_cap"] == 800000000000000
