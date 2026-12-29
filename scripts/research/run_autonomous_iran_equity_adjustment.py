@@ -29,7 +29,7 @@ SYMBOL_DIR = ROOT / "data/market-research/iran-equities/adjustment-evidence/fool
 
 
 def utc_stamp() -> str:
-    return datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ")
+    return datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%S%fZ")
 
 
 def sha256(path: Path) -> str:
@@ -127,6 +127,18 @@ def build_feed_adjustment(a0: list[dict[str, Any]], pa: list[dict[str, Any]],
         suffix[i] = suffix[i + 1] * factors[i][1]
 
     sc_seq = sorted(sc, key=lambda x: event_date(x))
+    previous_new: float | None = None
+    for item in sc_seq:
+        old_count = float(item["numberOfShareOld"])
+        new_count = float(item["numberOfShareNew"])
+        if old_count <= 0 or new_count <= 0:
+            raise ValueError(f"Non-positive share count in SC chain at {event_date(item)}")
+        if previous_new is not None and abs(old_count - previous_new) > 0.5:
+            raise ValueError(
+                f"SC share-count chain discontinuity at {event_date(item)}: "
+                f"old={old_count} previous_new={previous_new}"
+            )
+        previous_new = new_count
     anchor = float(sc_seq[0]["numberOfShareOld"]) if sc_seq else None
     latest_shares = float(sc_seq[-1]["numberOfShareNew"]) if sc_seq else None
     sc_dates = [event_date(x) for x in sc_seq]
