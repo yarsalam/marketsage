@@ -22,7 +22,7 @@ REQUIRED = {
     "corporate_action_types", "data_gap_days", "unresolved_event_count",
     "source_coverage", "last_trade_date", "instrument_status",
 }
-COVERAGE_SOURCES = {"A0", "A1", "DAILY", "PA", "SC", "CODAL"}
+COVERAGE_SOURCES = {"A0", "A1", "DAILY", "PA", "SC", "CODAL", "TSETMC_CODAL_MIRROR"}
 
 
 class SelectionError(ValueError):
@@ -234,6 +234,7 @@ def select_pilot(rows: list[dict], as_of_date: str, source_sha256: str) -> dict:
                 "Unresolved-event count is the unreconciled PA/SC record count until CODAL legal-event matching is completed.",
                 "All inputs must come from one coherent as_of_date snapshot.",
                 "Source coverage labels are evidence-presence indicators, not quality approvals.",
+                "TSETMC_CODAL_MIRROR is not direct CODAL evidence; direct CODAL documents require a separate acquisition and reconciliation stage.",
                 "Selected instruments still require identity, source, event and output QA.",
                 "No production approval or accepted adjusted series is implied.",
             ],
