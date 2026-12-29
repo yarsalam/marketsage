@@ -447,8 +447,9 @@ def run(config_path: Path, run_id: str | None = None, resume: bool = False,
         for key, directory in source_dirs.items():
             try:
                 sources[key] = fingerprint(Path(directory))
-            except PipelineError:
-                if key != "codal" or codal_collection_error is None:
+            except PipelineError as exc:
+                if (key != "codal" or codal_collection_error is None
+                        or not str(exc).startswith("No payload files found under")):
                     raise
                 # Stable sentinel: absence is explicit and cannot be mistaken
                 # for a valid empty CODAL snapshot or human-approved evidence.
