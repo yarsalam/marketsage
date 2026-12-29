@@ -1,0 +1,36 @@
+from datetime import date
+
+import pytest
+
+from scripts.research.adjustment.acquisition.capture_pilot_snapshot import (
+    CaptureError, jalali_to_gregorian, parse_last_day, parse_chart, derive_row,
+)
+
+
+def test_jalali_conversion_known_market_date():
+    assert jalali_to_gregorian(1401, 12, 28) == date(2023, 3, 19)
+
+
+def test_parse_last_possible_trading_day():
+    assert parse_last_day("14051208;14051207") == jalali_to_gregorian(1405, 12, 8)
+
+
+def test_chart_parser_rejects_html():
+    with pytest.raises(CaptureError, match="empty or HTML"):
+        parse_chart(b"<html>challenge</html>")
+
+
+def test_chart_parser_preserves_zero_volume_rows():
+    rows = parse_chart(b"20261227,100,90,95,98,0,97;")
+    assert len(rows) == 1
+    assert rows[0]["volume"] == 0
+
+
+def test_derive_refuses_missing_identity_verification():
+    candidate = {
+        "symbol": "TEST", "slug": "ins-123", "ins_code": "123", "isin": "IRO1TEST0001",
+        "company_name": "Test", "sector_code": "1234",
+    }
+    with pytest.raises(CaptureError, match="identity response lacks"):
+        derive_row(candidate, {"A0": [{"date": date(2026, 12, 27), "volume": 1, "close": 10}],
+                               "A1": [{"date": date(2026, 12, 27)}]}, date(2026, 12, 27))
