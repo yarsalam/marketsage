@@ -139,7 +139,7 @@ def run(args) -> int:
     )
     by_id = {x.observation_id: x for x in observations}
     gate = EvidenceGate()
-    price_results, volume_results, cashflow_results, gate_audit = [], [], [], []
+    price_results, volume_results, cashflow_results, mechanics_results, gate_audit = [], [], [], [], []
     for event in events:
         linked = [by_id[x] for x in event.source_observation_ids if x in by_id]
         if len(linked) != len(event.source_observation_ids):
@@ -178,6 +178,36 @@ def run(args) -> int:
                 f"Unsupported corporate action event={event.event_id} "
                 f"type={event.event_type}: evidence-only taxonomy path"
             )
+
+        # Capital increases require a separately reviewed, evidence-backed
+        # funding composition before any linked PA/SC factor can be accepted.
+        if event.event_type == "CAPITAL_INCREASE":
+            mechanics_sources = [
+                item for item in linked
+                if item.source_kind in {SourceKind.CODAL, SourceKind.ISSUER_NOTICE}
+            ]
+            if len(mechanics_sources) != 1:
+                raise PipelineInputError(
+                    f"Capital increase {event.event_id} requires exactly one "
+                    "CODAL/ISSUER_NOTICE mechanics observation"
+                )
+            mechanics_result = gate.review_capital_increase_mechanics(
+                event, mechanics_sources[0], decisions, evidence
+            )
+            gate_audit.append({
+                "event_id": event.event_id,
+                "observation_id": mechanics_sources[0].observation_id,
+                "dimension": mechanics_result.dimension.value,
+                "approved": mechanics_result.approved,
+                "reasons": list(mechanics_result.reasons),
+                "decision_id": mechanics_result.decision_id,
+            })
+            if not mechanics_result.approved:
+                raise PipelineInputError(
+                    f"V7 capital-increase mechanics gate rejected event={event.event_id}: "
+                    f"{','.join(mechanics_result.reasons)}"
+                )
+            mechanics_results.append(mechanics_result)
 
         handled_by_tsetmc_factor = False
         for kind, method, target in (
@@ -231,6 +261,26 @@ def run(args) -> int:
             "evidence_hashes": list(x.evidence_hashes), "policy_version": x.policy_version,
         } for x in adapted.applied_factors
     ], ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+    mechanics_path = out / "reviewed-capital-increase-mechanics.json"
+    mechanics_path.write_text(json.dumps([
+        {
+            "event_id": item.approved_output.event_id,
+            "instrument_hash": item.approved_output.instrument_hash,
+            "observation_id": item.approved_output.observation_id,
+            "decision_id": item.approved_output.decision_id,
+            "currency": item.approved_output.currency,
+            "total_increase_amount": str(item.approved_output.total_increase_amount),
+            "mechanism": item.approved_output.mechanism,
+            "components": [
+                {"source": source.value, "amount": str(amount), "evidence_ids": list(refs)}
+                for source, amount, refs in item.approved_output.components
+            ],
+            "evidence_ids": list(item.approved_output.evidence_ids),
+            "evidence_hashes": list(item.approved_output.evidence_hashes),
+            "policy_version": item.approved_output.policy_version,
+        } for item in mechanics_results
+    ], ensure_ascii=False, indent=2) + "\\n", encoding="utf-8")
+
     cashflows_path = out / "approved-cashflows.json"
     cashflows_path.write_text(json.dumps([
         {
@@ -283,6 +333,8 @@ def run(args) -> int:
         "bundle_sha256": digest(bundle_path), "raw_csv_sha256": digest(raw_path),
         "adjusted_series_sha256": digest(series_path), "approved_factors_sha256": digest(factors_path),
         "approved_cashflows_sha256": digest(cashflows_path),
+        "reviewed_capital_increase_mechanics_sha256": digest(mechanics_path),
+        "reviewed_capital_increase_mechanics": len(mechanics_results),
         "raw_rows": len(raw_rows(raw_path)), "output_rows": len(adapted.rows),
         "approved_price_factors": len(price_results), "approved_volume_factors": len(volume_results),
         "approved_cashflows": len(cashflow_results),
@@ -311,6 +363,7 @@ def publish(args) -> int:
         ("adjusted-series.csv", "adjusted_series_sha256"),
         ("approved-factors.json", "approved_factors_sha256"),
         ("approved-cashflows.json", "approved_cashflows_sha256"),
+        ("reviewed-capital-increase-mechanics.json", "reviewed_capital_increase_mechanics_sha256"),
     ]
     if manifest.get("total_return_computed") is True:
         required_artifacts.extend([
@@ -323,7 +376,7 @@ def publish(args) -> int:
             raise PipelineInputError(f"Published artifact missing or hash mismatch: {filename}")
     target.mkdir(parents=True, exist_ok=True)
     filenames = ["adjusted-series.csv", "approved-factors.json", "approved-cashflows.json",
-                 "pipeline_manifest.json"]
+                 "reviewed-capital-increase-mechanics.json", "pipeline_manifest.json"]
     if manifest.get("total_return_computed") is True:
         filenames.extend(["total-return.csv", "total-return-audit.json"])
     for filename in filenames:
