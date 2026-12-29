@@ -356,19 +356,27 @@ def main() -> int:
     as_of = parse_last_day(last_raw.decode("utf-8-sig", errors="replace"))
     (out / "raw").mkdir(exist_ok=True)
     last_path = out / "raw" / "last_possible_trading_day.response"
-    last_path.write_bytes(last_raw)
     manifest_path = out / "capture_manifest.json"
-    manifest = {"schema": "marketsage.pilot.snapshot.capture.v1", "as_of_date": as_of.isoformat(),
-                "started_at_utc": datetime.now(timezone.utc).isoformat(),
-                "catalog_sha256": sha(args.catalog.read_bytes()), "candidate_count": len(rows),
-                "completed": [], "blocked": {}, "warnings": {}, "raw_sources": {},
-                "production_approved": False}
-    manifest["last_possible_trading_day"] = {"path": str(last_path), "bytes": len(last_raw), "sha256": sha(last_raw)}
+    catalog_digest = sha(args.catalog.read_bytes())
     if manifest_path.exists():
-        previous = json.loads(manifest_path.read_text(encoding="utf-8"))
-        if previous.get("catalog_sha256") != manifest["catalog_sha256"] or previous.get("as_of_date") != manifest["as_of_date"]:
+        manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+        if manifest.get("catalog_sha256") != catalog_digest or manifest.get("as_of_date") != as_of.isoformat():
             raise CaptureError("existing capture belongs to a different catalog or market date")
-        manifest = previous
+    else:
+        manifest = {"schema": "marketsage.pilot.snapshot.capture.v1", "as_of_date": as_of.isoformat(),
+                    "started_at_utc": datetime.now(timezone.utc).isoformat(),
+                    "catalog_sha256": catalog_digest, "candidate_count": len(rows),
+                    "completed": [], "blocked": {}, "warnings": {}, "raw_sources": {},
+                    "production_approved": False}
+    if last_path.exists():
+        stored_last_raw = last_path.read_bytes()
+        if parse_last_day(stored_last_raw.decode("utf-8-sig", errors="replace")) != as_of:
+            raise CaptureError("stored LastPossibleDeven response does not match the current market date")
+    else:
+        last_path.write_bytes(last_raw)
+    manifest["last_possible_trading_day"] = {
+        "path": str(last_path), "bytes": last_path.stat().st_size, "sha256": sha(last_path.read_bytes())
+    }
 
     output_rows = []
     for index, candidate in enumerate(rows, 1):
