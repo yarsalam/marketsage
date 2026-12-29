@@ -61,6 +61,8 @@ def _case(*, source_kind=SourceKind.CODAL, payment_date=True, amount="1250",
             tuple(flow_evidence), {
                 "flow_type": "CASH_DIVIDEND",
                 "amount_per_share": amount,
+                "amount_unit": "IRR_PER_SHARE",
+                "amount_basis": "GROSS",
                 "currency": "IRR",
                 "direction": "TO_INVESTOR",
                 "entitlement_date": entitlement,
@@ -122,7 +124,8 @@ def test_approved_cashflow_contract_rejects_payment_before_entitlement():
     import pytest
     with pytest.raises(ValueError, match="cannot precede"):
         ApprovedCashflow(
-            event_id="EV", amount_per_share=100, currency="IRR",
+            event_id="EV", amount_per_share=100, amount_unit="IRR_PER_SHARE",
+            amount_basis="GROSS", currency="IRR",
             direction="TO_INVESTOR", entitlement_date=date(2026, 4, 10),
             payment_date=date(2026, 4, 9), decision_id="D",
             instrument_hash="a" * 64, observation_id="OBS",
