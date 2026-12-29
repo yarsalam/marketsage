@@ -229,8 +229,8 @@ def run_command(command: list[str], cwd: Path) -> dict[str, Any]:
         return {"returncode": 127, "error": f"{type(exc).__name__}: {exc}"}
 
 
-def codal_letter_summary(codal_root: Path) -> dict[str, Any]:
-    run_root = codal_root / SYMBOL / "runs"
+def codal_letter_summary(codal_root: Path, symbol: str = SYMBOL) -> dict[str, Any]:
+    run_root = codal_root / symbol / "runs"
     manifests = sorted(run_root.glob("*/manifest.json")) if run_root.exists() else []
     latest = manifests[-1] if manifests else None
     if latest is None:
@@ -365,7 +365,7 @@ def main() -> int:
                    "--timeout", str(args.timeout)]
         result = run_command(command, ROOT)
         report["provider_runs"]["codal"] = result
-        report["provider_runs"]["codal"].update(codal_letter_summary(codal_root))
+        report["provider_runs"]["codal"].update(codal_letter_summary(codal_root, args.symbol))
     else:
         report["provider_runs"]["codal"] = {"status": "SKIPPED"}
 
