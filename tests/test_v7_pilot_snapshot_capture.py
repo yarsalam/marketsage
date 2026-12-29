@@ -35,3 +35,19 @@ def test_derive_refuses_missing_identity_verification():
         derive_row(candidate, {"A0": [{"date": date(2026, 12, 27), "volume": 1, "close": 10}],
                                "A1": [{"date": date(2026, 12, 27)}], "DAILY": [], "PA": [], "SC": [],
                                "IDENTITY": {}, "INFO": {}}, date(2026, 12, 27))
+
+
+def test_a0_a1_history_date_mismatch_is_rejected():
+    candidate = {
+        "symbol": "TEST", "slug": "ins-123", "ins_code": "123", "isin": "IRO1TEST0001",
+        "company_name": "Test", "sector_code": "1234",
+    }
+    bodies = {
+        "A0": [{"date": date(2026, 12, 27), "volume": 1, "close": 10}],
+        "A1": [{"date": date(2026, 12, 26), "volume": 1, "close": 10}],
+        "DAILY": [], "PA": [], "SC": [],
+        "IDENTITY": {"cIsin": "IRO1TEST0001"},
+        "INFO": {"insCode": "123", "zTitad": 1000},
+    }
+    with pytest.raises(CaptureError, match="A0/A1 date sets differ"):
+        derive_row(candidate, bodies, date(2026, 12, 27))
