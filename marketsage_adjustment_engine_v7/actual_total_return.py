@@ -73,6 +73,7 @@ def _apply_event(state: dict, event: Mapping[str, object], close: float,
 
     return {
         "event_id": event_id,
+        "sequence": int(event.get("sequence") or 0),
         "event_type": str(event.get("event_type", "")).strip(),
         "event_date": str(event.get("date", "")).strip(),
         "effective_chart_session": effective_session,
@@ -153,7 +154,7 @@ def build_actual_total_return_series(
         event_dates.append(event_date)
 
     for group in events_by_idx.values():
-        group.sort(key=lambda e: (e["date"], str(e.get("event_id", ""))))
+        group.sort(key=lambda e: (e["date"], int(e.get("sequence") or 0), str(e.get("event_id", ""))))
 
     state = {
         "shares": float(initial_shares),
