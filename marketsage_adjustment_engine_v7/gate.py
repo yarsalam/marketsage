@@ -1,5 +1,6 @@
 """Fail-closed evidence gate with decision-chain, evidence and legal-date validation."""
 from dataclasses import dataclass
+from collections.abc import Mapping
 from datetime import date
 from decimal import Decimal, InvalidOperation
 from typing import Iterable, Tuple
@@ -8,6 +9,7 @@ from .contracts import (
     DecisionDimension, DecisionOutcome, DecisionRecord, EvidenceReference,
     EventDateKind, SourceKind, SourceObservation,
 )
+from .capital_increase_review import ReviewedCapitalIncreaseMechanics, CapitalIncreaseSource
 
 @dataclass(frozen=True, slots=True)
 class GateResult:
@@ -17,7 +19,7 @@ class GateResult:
     reasons: Tuple[str, ...]
     factor: Decimal | None = None
     decision_id: str | None = None
-    approved_output: ApprovedPriceFactor | ApprovedVolumeFactor | ApprovedCashflow | None = None
+    approved_output: ApprovedPriceFactor | ApprovedVolumeFactor | ApprovedCashflow | ReviewedCapitalIncreaseMechanics | None = None
 
 class EvidenceGate:
     """Approves only fully evidenced, uniquely resolved decisions for one observation."""
@@ -153,6 +155,133 @@ class EvidenceGate:
     def approve_volume_factor(self, event, observation, records, evidence_refs=()):
         return self._approve(event, observation, records, evidence_refs, SourceKind.SC,
                              DecisionDimension.VOLUME_FACTOR, ApprovedVolumeFactor)
+
+    def review_capital_increase_mechanics(self, event, observation, records, evidence_refs=()):
+        """Review the documented funding composition of a capital increase.
+
+        This gate records reviewed mechanics only. It does not calculate or
+        approve a price/volume adjustment factor.
+        """
+        records, evidence_refs = tuple(records), tuple(evidence_refs)
+        dimension = DecisionDimension.CAPITAL_INCREASE_MECHANICS
+        reasons = []
+        if not isinstance(event, CorporateActionEvent) or not isinstance(observation, SourceObservation):
+            return GateResult(False, getattr(event, "event_id", ""), dimension,
+                              ("INVALID_EVENT_OR_OBSERVATION_TYPE",))
+        if event.event_type != "CAPITAL_INCREASE":
+            reasons.append("UNSUPPORTED_CAPITAL_INCREASE_MECHANICS_EVENT_TYPE")
+        if observation.source_kind not in {SourceKind.CODAL, SourceKind.ISSUER_NOTICE}:
+            reasons.append("WRONG_SOURCE_KIND:EXPECTED_CODAL_OR_ISSUER_NOTICE")
+        if observation.observation_id not in event.source_observation_ids:
+            reasons.append("OBSERVATION_NOT_LINKED_TO_EVENT")
+        if observation.instrument != event.instrument:
+            reasons.append("INSTRUMENT_IDENTITY_MISMATCH")
+
+        evidence_by_id = {}
+        for evidence in evidence_refs:
+            if not isinstance(evidence, EvidenceReference):
+                reasons.append("INVALID_EVIDENCE_REFERENCE_TYPE")
+                continue
+            if evidence.evidence_id in evidence_by_id:
+                reasons.append(f"DUPLICATE_EVIDENCE_ID:{evidence.evidence_id}")
+            evidence_by_id[evidence.evidence_id] = evidence
+
+        accepted = {}
+        for required_dimension in (
+            DecisionDimension.EVENT_CLASSIFICATION,
+            DecisionDimension.SOURCE_LINK,
+            DecisionDimension.EVIDENCE_QUALITY,
+            DecisionDimension.CAPITAL_INCREASE_MECHANICS,
+        ):
+            decision, errors = self._check(records, event.event_id, required_dimension, evidence_by_id)
+            reasons.extend(errors)
+            if decision is not None:
+                accepted[required_dimension] = decision
+        self._validate_decision_payloads(accepted, event, observation, reasons)
+
+        decision = accepted.get(DecisionDimension.CAPITAL_INCREASE_MECHANICS)
+        if decision is None:
+            return GateResult(False, event.event_id, dimension, tuple(dict.fromkeys(reasons)))
+
+        payload = decision.payload
+        currency = str(payload.get("currency", "")).strip().upper()
+        if currency != "IRR":
+            reasons.append("UNSUPPORTED_CAPITAL_INCREASE_CURRENCY")
+        try:
+            total = Decimal(str(payload["total_increase_amount"]))
+            if not total.is_finite() or total <= 0:
+                raise ValueError
+        except (KeyError, InvalidOperation, TypeError, ValueError):
+            reasons.append("INVALID_OR_MISSING_CAPITAL_INCREASE_TOTAL")
+            total = None
+
+        raw_components = payload.get("components")
+        components = []
+        seen_sources = set()
+        component_evidence_ids = set()
+        if not isinstance(raw_components, (list, tuple)) or not raw_components:
+            reasons.append("CAPITAL_INCREASE_COMPONENTS_REQUIRED")
+        else:
+            for index, item in enumerate(raw_components):
+                if not isinstance(item, Mapping):
+                    reasons.append(f"INVALID_CAPITAL_INCREASE_COMPONENT:{index}")
+                    continue
+                try:
+                    source = CapitalIncreaseSource(str(item.get("source", "")).strip().upper())
+                except ValueError:
+                    reasons.append(f"UNSUPPORTED_CAPITAL_INCREASE_SOURCE:{index}")
+                    continue
+                if source.value in seen_sources:
+                    reasons.append(f"DUPLICATE_CAPITAL_INCREASE_SOURCE:{source.value}")
+                seen_sources.add(source.value)
+                try:
+                    amount = Decimal(str(item["amount"]))
+                    if not amount.is_finite() or amount <= 0:
+                        raise ValueError
+                except (KeyError, InvalidOperation, TypeError, ValueError):
+                    reasons.append(f"INVALID_CAPITAL_INCREASE_COMPONENT_AMOUNT:{index}")
+                    continue
+                refs = item.get("evidence_ids")
+                if not isinstance(refs, (list, tuple)) or not refs:
+                    reasons.append(f"CAPITAL_INCREASE_COMPONENT_EVIDENCE_REQUIRED:{index}")
+                    refs = ()
+                refs = tuple(str(ref).strip() for ref in refs)
+                if len(set(refs)) != len(refs) or any(not ref for ref in refs):
+                    reasons.append(f"INVALID_CAPITAL_INCREASE_COMPONENT_EVIDENCE:{index}")
+                if not set(refs).issubset(set(decision.evidence_ids)):
+                    reasons.append(f"COMPONENT_EVIDENCE_NOT_COVERED_BY_MECHANICS_DECISION:{index}")
+                if any(ref not in evidence_by_id for ref in refs):
+                    reasons.append(f"UNRESOLVED_COMPONENT_EVIDENCE:{index}")
+                component_evidence_ids.update(refs)
+                components.append((source, amount, refs))
+
+        if total is not None and components and sum((item[1] for item in components), Decimal("0")) != total:
+            reasons.append("CAPITAL_INCREASE_COMPONENTS_DO_NOT_RECONCILE_TO_TOTAL")
+        if reasons:
+            return GateResult(False, event.event_id, dimension, tuple(dict.fromkeys(reasons)))
+
+        all_evidence_ids = set()
+        for required_dimension in (
+            DecisionDimension.EVENT_CLASSIFICATION,
+            DecisionDimension.SOURCE_LINK,
+            DecisionDimension.EVIDENCE_QUALITY,
+            DecisionDimension.CAPITAL_INCREASE_MECHANICS,
+        ):
+            all_evidence_ids.update(accepted[required_dimension].evidence_ids)
+        all_evidence_ids.update(component_evidence_ids)
+        ordered_ids = tuple(sorted(all_evidence_ids))
+        output = ReviewedCapitalIncreaseMechanics(
+            event_id=event.event_id,
+            instrument_hash=event.instrument.identity_hash,
+            observation_id=observation.observation_id,
+            decision_id=decision.decision_id,
+            currency=currency,
+            total_increase_amount=total,
+            components=tuple(components),
+            evidence_ids=ordered_ids,
+            evidence_hashes=tuple(sorted({evidence_by_id[x].sha256 for x in ordered_ids})),
+        )
+        return GateResult(True, event.event_id, dimension, (), None, decision.decision_id, output)
 
     def approve_cashflow(self, event, observation, records, evidence_refs=()):
         """Approve a CODAL/issuer-evidenced cash dividend without using PA/SC factors."""
