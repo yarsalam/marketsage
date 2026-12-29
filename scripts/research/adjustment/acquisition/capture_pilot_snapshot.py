@@ -255,12 +255,17 @@ def derive_row(candidate: dict, bodies: dict, as_of: date) -> dict:
     # Verify provider identity when fields are supplied; absence is a QA gap.
     provider_isin = first_value(identity, ("cIsin", "cisin", "ISIN"))
     provider_code = first_value(info, ("insCode", "inscode", "InsCode")) or first_value(identity, ("insCode", "inscode", "InsCode"))
+    provider_sector = first_value(identity, ("cSecVal", "csecval", "sectorCode")) or first_value(info, ("cSecVal", "csecval", "sectorCode"))
     if provider_isin and str(provider_isin).strip() != candidate["isin"]:
         raise CaptureError("TSETMC identity ISIN mismatch")
     if provider_code and str(provider_code).strip() != candidate["ins_code"]:
         raise CaptureError("TSETMC identity insCode mismatch")
     if not provider_isin or not provider_code:
         raise CaptureError("TSETMC identity/info responses lack explicit ISIN/insCode verification")
+    if not provider_sector:
+        raise CaptureError("TSETMC identity/info responses lack a verifiable sector code")
+    if str(provider_sector).strip() != candidate["sector_code"]:
+        raise CaptureError("TSETMC sector code differs from candidate catalog")
     if not a0 or not a1:
         raise CaptureError("A0/A1 history missing")
     if [x["date"] for x in a0] != [x["date"] for x in a1]:
