@@ -132,3 +132,26 @@ def test_total_return_rejects_currency_mismatch():
 def test_total_return_requires_approved_cashflows():
     with pytest.raises(TotalReturnError, match="no approved cash dividends"):
         build_total_return_series(_adapted(), [])
+
+
+
+def test_cash_dividend_is_normalized_by_later_non_dividend_price_factors():
+    base = _adapted()
+    factor = AppliedFactor(
+        event_id="EV-CAP-1", decision_id="D-CAP", observation_id="PA-CAP",
+        effective_date=date(2026, 3, 11), factor=Decimal("0.5"),
+        factor_kind="PRICE", instrument_hash=base.instrument_hash,
+        evidence_ids=("cap-evidence",), evidence_hashes=("c" * 64,), policy_version="v7.1",
+    )
+    normalized = AdaptedSeries(
+        rows=(
+            {**base.rows[0], "adjusted_close": Decimal("50")},
+            {**base.rows[1], "adjusted_close": Decimal("47.5")},
+            {**base.rows[2], "adjusted_close": Decimal("48")},
+        ),
+        applied_factors=(factor,), instrument_hash=base.instrument_hash,
+        policy_version="v7.1", currency=base.currency,
+    )
+    result = build_total_return_series(normalized, [_approved_flow()])
+    assert result.rows[1]["cash_dividend_per_share_reinvested"] == Decimal("5.0")
+    assert result.rows[1]["tr_daily_return"] == Decimal("0.05")
