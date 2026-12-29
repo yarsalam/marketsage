@@ -52,6 +52,7 @@ def _approved_flow():
                        DecisionOutcome.MANUALLY_VERIFIED, "reviewer", "cash dividend",
                        ("ev-class", "ev-source", "ev-quality", "ev-ex", "ev-pay"), {
                            "flow_type": "CASH_DIVIDEND", "amount_per_share": "10",
+                           "amount_unit": "IRR_PER_SHARE", "amount_basis": "GROSS",
                            "currency": "IRR", "direction": "TO_INVESTOR",
                            "entitlement_date": "2026-03-10", "payment_date": "2026-04-10",
                        }),
