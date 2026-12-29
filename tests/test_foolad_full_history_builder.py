@@ -6,6 +6,8 @@ import hashlib
 import json
 import subprocess
 import sys
+import tempfile
+import unittest
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -33,79 +35,85 @@ def read_csv(path: Path):
         return list(csv.DictReader(stream))
 
 
-def test_foolad_full_history_engine_replays_all_three_independent_series(tmp_path):
-    inputs = (RAW_A0, A1, PA, SC, LEDGER)
-    before = {str(path): sha256(path) for path in inputs}
-    output = tmp_path / "foolad-full-history"
-    command = [
-        sys.executable, str(BUILDER),
-        "--symbol-dir", str(SYMBOL_DIR),
-        "--output-dir", str(output),
-        "--raw-a0", str(RAW_A0),
-        "--adjusted-a1", str(A1),
-        "--price-adjust", str(PA),
-        "--share-change", str(SC),
-        "--event-ledger", str(LEDGER),
-    ]
-    completed = subprocess.run(command, cwd=ROOT, text=True, capture_output=True, check=False)
-    assert completed.returncode == 0, completed.stdout + "\n" + completed.stderr
+class FooladFullHistoryBuilderTests(unittest.TestCase):
+    def test_replays_all_three_independent_series_and_preserves_sources(self):
+        inputs = (RAW_A0, A1, PA, SC, LEDGER)
+        before = {str(path): sha256(path) for path in inputs}
+        with tempfile.TemporaryDirectory(prefix="foolad-engine-") as temp_dir:
+            output = Path(temp_dir) / "foolad-full-history"
+            command = [
+                sys.executable, str(BUILDER),
+                "--symbol-dir", str(SYMBOL_DIR),
+                "--output-dir", str(output),
+                "--raw-a0", str(RAW_A0),
+                "--adjusted-a1", str(A1),
+                "--price-adjust", str(PA),
+                "--share-change", str(SC),
+                "--event-ledger", str(LEDGER),
+            ]
+            completed = subprocess.run(command, cwd=ROOT, text=True, capture_output=True, check=False)
+            self.assertEqual(completed.returncode, 0, completed.stdout + "\\n" + completed.stderr)
 
-    manifest = json.loads((output / "manifest.json").read_text(encoding="utf-8"))
-    assert manifest["symbol"] == "فولاد"
-    assert manifest["insCode"] == "46348559193224090"
-    assert manifest["snapshot"] == {
-        "first_date": "2007-03-11",
-        "last_date": "2026-11-18",
-        "a0_rows": 4271,
-        "a1_rows": 4271,
-        "common_rows": 4271,
-    }
-    assert manifest["corporate_actions"]["ledger_events"] == 30
-    assert manifest["corporate_actions"]["price_adjust_records"] == 23
-    assert manifest["corporate_actions"]["share_change_records"] == 12
-    assert manifest["corporate_actions"]["dividend_events_with_dps"] == 18
-    assert manifest["corporate_actions"]["capital_increase_events"] == 12
-    assert manifest["validation"]["all_dps_reconcile_exactly_to_tsetmc_price_difference"] is True
-    assert manifest["validation"]["raw_volume_exact_match_count_vs_a1"] == 4271
-    assert manifest["validation"]["raw_ohlc_quality_exception_rows"] == 285
-    assert manifest["release_status"] == "PROVISIONAL_NOT_ACCEPTED_FOR_SCORING"
+            manifest = json.loads((output / "manifest.json").read_text(encoding="utf-8"))
+            self.assertEqual(manifest["symbol"], "فولاد")
+            self.assertEqual(manifest["insCode"], "46348559193224090")
+            self.assertEqual(manifest["snapshot"], {
+                "first_date": "2007-03-11", "last_date": "2026-11-18",
+                "a0_rows": 4271, "a1_rows": 4271, "common_rows": 4271,
+            })
+            self.assertEqual(manifest["corporate_actions"]["ledger_events"], 30)
+            self.assertEqual(manifest["corporate_actions"]["price_adjust_records"], 23)
+            self.assertEqual(manifest["corporate_actions"]["share_change_records"], 12)
+            self.assertEqual(manifest["corporate_actions"]["dividend_events_with_dps"], 18)
+            self.assertEqual(manifest["corporate_actions"]["capital_increase_events"], 12)
+            self.assertTrue(manifest["validation"]["all_dps_reconcile_exactly_to_tsetmc_price_difference"])
+            self.assertEqual(manifest["validation"]["raw_volume_exact_match_count_vs_a1"], 4271)
+            self.assertEqual(manifest["validation"]["raw_ohlc_quality_exception_rows"], 285)
+            self.assertEqual(manifest["release_status"], "PROVISIONAL_NOT_ACCEPTED_FOR_SCORING")
 
-    adjusted = read_csv(output / "adjusted_ohlcv_full_history.csv")
-    price_only = read_csv(output / "price_only_adjusted_close.csv")
-    tr_gross = read_csv(output / "total_return_index_declared_dps_sensitivity.csv")
-    tr_cash = read_csv(output / "total_return_index_cash_dps_sensitivity.csv")
-    factors = read_csv(output / "corporate_action_factor_ledger.csv")
-    dividends = read_csv(output / "dividend_reconciliation_ledger.csv")
-    capital = read_csv(output / "capital_rights_entitlement_ledger.csv")
-    quality = read_csv(output / "raw_ohlc_quality_exceptions.csv")
+            adjusted = read_csv(output / "adjusted_ohlcv_full_history.csv")
+            price_only = read_csv(output / "price_only_adjusted_close.csv")
+            tr_gross = read_csv(output / "total_return_index_declared_dps_sensitivity.csv")
+            tr_cash = read_csv(output / "total_return_index_cash_dps_sensitivity.csv")
+            factors = read_csv(output / "corporate_action_factor_ledger.csv")
+            dividends = read_csv(output / "dividend_reconciliation_ledger.csv")
+            capital = read_csv(output / "capital_rights_entitlement_ledger.csv")
+            quality = read_csv(output / "raw_ohlc_quality_exceptions.csv")
 
-    assert all(len(rows) == 4271 for rows in (adjusted, price_only, tr_gross, tr_cash))
-    assert len(factors) == 30
-    assert len(dividends) == 18
-    assert len(capital) == 12
-    assert len(quality) == 285
-    assert tr_gross[0]["gross_declared_dps_index_base_100"] == "100"
-    assert tr_cash[0]["cash_only_dps_index_base_100"] == "100"
+            for rows in (adjusted, price_only, tr_gross, tr_cash):
+                self.assertEqual(len(rows), 4271)
+            self.assertEqual(len(factors), 30)
+            self.assertEqual(len(dividends), 18)
+            self.assertEqual(len(capital), 12)
+            self.assertEqual(len(quality), 285)
+            self.assertEqual(tr_gross[0]["gross_declared_dps_index_base_100"], "100")
+            self.assertEqual(tr_cash[0]["cash_only_dps_index_base_100"], "100")
 
-    # Same-date PA+SC: PA is applied once to price; SC remains an independent
-    # share/volume factor. Multiplying the two price factors is prohibited.
-    overlaps = [row for row in factors if row["price_adjust_and_share_change_same_date"] == "true"]
-    assert len(overlaps) == 5
-    for row in overlaps:
-        assert row["price_factor_used_once"] == row["price_adjust_factor"]
-        assert row["do_not_multiply_pa_and_sc_for_price"] == "true"
-        assert row["volume_share_multiplier"] != ""
+            # Same-date PA+SC: PA is applied once to price; SC remains an
+            # independent share/volume factor. Never multiply PA and SC for price.
+            overlaps = [row for row in factors if row["price_adjust_and_share_change_same_date"] == "true"]
+            self.assertEqual(len(overlaps), 5)
+            for row in overlaps:
+                self.assertEqual(row["price_factor_used_once"], row["price_adjust_factor"])
+                self.assertEqual(row["do_not_multiply_pa_and_sc_for_price"], "true")
+                self.assertTrue(row["volume_share_multiplier"])
 
-    # Preserve the two mixed rights issues and the two dividend-reserve links.
-    by_event = {row["event_id"]: row for row in capital}
-    assert by_event["EV-FOOLAD-2011-02"]["paid_increase_billion"] == "7.9"
-    assert by_event["EV-FOOLAD-2013-07-C"]["paid_increase_billion"] == "4.2"
-    assert by_event["EV-FOOLAD-2014-08"]["paid_increase_billion"] == "12.5"
-    assert by_event["EV-FOOLAD-2015-10"]["paid_increase_billion"] == "20"
-    assert by_event["EV-FOOLAD-2014-08"]["linked_reserved_dps_irr"] == 347
-    assert by_event["EV-FOOLAD-2015-10"]["linked_reserved_dps_irr"] == 400
-    assert "83.553738B retained earnings + 0.446262B reserves" in by_event["EV-FOOLAD-2021-05"]["source_evidence"]
-    assert by_event["EV-FOOLAD-2026-03"]["source_evidence"] == "RESERVES"
+            # Four mixed rights issues and the two dividend-reserve links.
+            by_event = {row["event_id"]: row for row in capital}
+            self.assertEqual(by_event["EV-FOOLAD-2011-02"]["paid_increase_billion"], "7.9")
+            self.assertEqual(by_event["EV-FOOLAD-2013-07-C"]["paid_increase_billion"], "4.2")
+            self.assertEqual(by_event["EV-FOOLAD-2014-08"]["paid_increase_billion"], "12.5")
+            self.assertEqual(by_event["EV-FOOLAD-2015-10"]["paid_increase_billion"], "20")
+            self.assertEqual(by_event["EV-FOOLAD-2014-08"]["linked_reserved_dps_irr"], "347")
+            self.assertEqual(by_event["EV-FOOLAD-2015-10"]["linked_reserved_dps_irr"], "400")
+            factor_by_event = {row["event_id"]: row for row in factors}
+            self.assertIn("83.553738B retained earnings + 0.446262B reserves",
+                          factor_by_event["EV-FOOLAD-2021-05"]["funding_and_economic_notes"])
+            self.assertIn("435B reserves",
+                          factor_by_event["EV-FOOLAD-2026-03"]["funding_and_economic_notes"])
 
-    # The source snapshots remain byte-for-byte unchanged.
-    assert before == {str(path): sha256(path) for path in inputs}
+        self.assertEqual(before, {str(path): sha256(path) for path in inputs})
+
+
+if __name__ == "__main__":
+    unittest.main()
