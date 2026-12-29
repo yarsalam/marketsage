@@ -234,12 +234,12 @@ def acquire_symbol(row: dict, raw_root: Path, timeout: int, retries: int, pace: 
                             "CODAL" if name == "CODAL" else None)
         except Exception as exc:
             message = f"{name}: {type(exc).__name__}: {exc}"
-            (warnings if name == "CODAL" else errors).append(message)
+            (errors if name in {"A0", "IDENTITY", "INFO"} else warnings).append(message)
     return bodies, sorted({x for x in coverage if x}), errors, warnings, artifacts
 
 
 def derive_row(candidate: dict, bodies: dict, as_of: date) -> dict:
-    required = {"A0", "A1", "DAILY", "PA", "SC", "IDENTITY", "INFO"}
+    required = {"A0", "IDENTITY", "INFO"}
     missing = sorted(required - set(bodies))
     if missing:
         raise CaptureError(f"required source responses missing: {missing}")
@@ -266,18 +266,16 @@ def derive_row(candidate: dict, bodies: dict, as_of: date) -> dict:
         raise CaptureError("TSETMC identity/info responses lack a verifiable sector code")
     if str(provider_sector).strip() != candidate["sector_code"]:
         raise CaptureError("TSETMC sector code differs from candidate catalog")
-    if not a0 or not a1:
-        raise CaptureError("A0/A1 history missing")
-    if [x["date"] for x in a0] != [x["date"] for x in a1]:
-        raise CaptureError("A0/A1 date sets differ; source history reconciliation required")
+    if not a0:
+        raise CaptureError("A0 history missing; current trading activity cannot be verified")
+    a1_aligned = bool(a1) and [x["date"] for x in a0] == [x["date"] for x in a1]
     last_trade = a0[-1]["date"]
     if last_trade > as_of:
         raise CaptureError("A0 last trade date exceeds market snapshot date")
     recent_a0 = [x for x in a0 if x["date"] <= as_of][-20:]
     if not recent_a0:
         raise CaptureError("no recent A0 observations")
-    if len(recent_a0) != 20:
-        raise CaptureError(f"only {len(recent_a0)} observations available in trailing 20-session window")
+    # Short history is retained as a data-quality condition, not silently discarded.
 
     # Daily-list date/turnover extraction is schema-checked; do not infer value
     # from close*volume. TSETMC dates are Jalali YYYYMMDD.
@@ -297,28 +295,34 @@ def derive_row(candidate: dict, bodies: dict, as_of: date) -> dict:
         daily_by_date[gdate] = value
 
     matched = [daily_by_date.get(x["date"]) for x in recent_a0]
-    if any(v is None for v in matched):
+    if "DAILY" not in bodies or any(v is None for v in matched):
         avg_turnover = ""
-        data_gap = sum(v is None for v in matched)
+        data_gap = sum(v is None for v in matched) + (20 - len(recent_a0))
     else:
         avg_turnover = sum(matched) / len(matched)
-        data_gap = 0
+        data_gap = max(0, 20 - len(recent_a0))
+    if not a1_aligned:
+        data_gap = max(data_gap, 20)
 
     z_titad = numeric(first_value(info, ("zTitad", "ztitad", "totalShares", "shareCount")))
     last_close = numeric(a0[-1]["close"])
     market_cap = z_titad * last_close if z_titad and last_close else ""
 
     action_types = []
-    if pa:
+    if "PA" in bodies and pa:
         action_types.append("PA")
-    if sc:
+    if "SC" in bodies and sc:
         action_types.append("SC")
-    unresolved = len(pa) + len(sc)  # No automatic legal-event/CODAL linkage is claimed.
+    actions_complete = "PA" in bodies and "SC" in bodies
+    action_count = len(pa) + len(sc) if actions_complete else ""
+    unresolved = len(pa) + len(sc) if actions_complete else ""  # Raw PA/SC records remain unreconciled to legal CODAL events.
     active = last_trade >= as_of - timedelta(days=7) and any(x["volume"] > 0 for x in recent_a0)
     coverage = set()
-    for name in ("A0", "A1", "DAILY", "PA", "SC"):
+    for name in ("A0", "DAILY", "PA", "SC"):
         if name in bodies:
             coverage.add(name)
+    if a1_aligned:
+        coverage.add("A1")
     if "CODAL" in bodies:
         coverage.add("CODAL")
     return {
@@ -328,15 +332,14 @@ def derive_row(candidate: dict, bodies: dict, as_of: date) -> dict:
         "avg_daily_turnover_20d": avg_turnover, "market_cap": market_cap,
         "trading_days_20d": len(recent_a0),
         "positive_volume_days_20d": sum(x["volume"] > 0 for x in recent_a0),
-        "corporate_action_count": len(pa) + len(sc),
+        "corporate_action_count": action_count,
         "corporate_action_types": "|".join(action_types),
         "data_gap_days": data_gap, "unresolved_event_count": unresolved,
         "source_coverage": "|".join(sorted(coverage)),
         "last_trade_date": last_trade.isoformat(),
         "instrument_status": "A" if active else "I",
         "_codal_records_observed": len(codal),
-        "_a0_a1_rows_equal": len(a0) == len(a1) and
-            [x["date"] for x in a0] == [x["date"] for x in a1],
+        "_a0_a1_rows_equal": a1_aligned,
         "_identity_verified": True,
     }
 
