@@ -394,6 +394,20 @@ def main() -> int:
                     run_dir / "adjustment" / "provisional_adjusted_ohlcv.csv",
                     a1_rows, run_dir / "adjustment"
                 )
+                a1_validation = report["adjustment"]["a1_validation"]
+                price_mismatches = {
+                    field: a1_validation["compared_rows"] - matched
+                    for field, matched in a1_validation["nearest_integer_matches"].items()
+                    if matched < a1_validation["compared_rows"]
+                }
+                if price_mismatches or a1_validation["raw_volume_exact_match_count"] < a1_validation["compared_rows"]:
+                    report["gaps"].append({
+                        "source": "TSETMC_A1_VALIDATION",
+                        "gap": "PROVISIONAL_SERIES_DIFFERS_FROM_OFFICIAL_A1",
+                        "price_mismatch_rows_by_field": price_mismatches,
+                        "raw_volume_mismatch_rows": a1_validation["compared_rows"] - a1_validation["raw_volume_exact_match_count"],
+                        "detail": "Review event coverage, price factors, and source snapshots; differences are reported, not auto-corrected.",
+                    })
         except Exception as exc:
             report["gaps"].append({"source": "TSETMC_A1", "gap": "A1_PARSE_FAILED", "detail": str(exc)})
     elif not a1_path.is_file():
