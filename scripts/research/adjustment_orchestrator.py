@@ -404,9 +404,17 @@ def run(config_path: Path, run_id: str | None = None, resume: bool = False,
         symbols_file = (root / codal.get("symbols_file", "")).resolve()
         common = {"repo_root": str(root), "run_id": run_id, "run_dir": str(run_dir),
                   "output_dir": str(codal_output), "symbols_file": str(symbols_file)}
-        run_stage(manifest, "codal", render(codal["argv"], common), codal_output, root,
-                  manifest_path, history, int(codal.get("timeout_seconds", timeout)),
-                  bool(codal.get("resume_safe", True)), resume, dry_run)
+        codal_collection_error = None
+        try:
+            run_stage(manifest, "codal", render(codal["argv"], common), codal_output, root,
+                      manifest_path, history, int(codal.get("timeout_seconds", timeout)),
+                      bool(codal.get("resume_safe", True)), resume, dry_run,
+                      fail_run=False)
+        except StageExecutionError as exc:
+            # CODAL is a shared evidence source, but its outage must not prevent
+            # independent TSETMC acquisition for every pilot symbol.
+            codal_collection_error = str(exc)
+            codal_output.mkdir(parents=True, exist_ok=True)
 
         source_dirs = {"codal": str(codal_output)}
         symbol_states = manifest.setdefault("symbol_states", {})
@@ -435,7 +443,22 @@ def run(config_path: Path, run_id: str | None = None, resume: bool = False,
             manifest["state"] = "DRY_RUN"
             return manifest
 
-        sources = {key: fingerprint(Path(directory)) for key, directory in source_dirs.items()}
+        sources = {}
+        for key, directory in source_dirs.items():
+            try:
+                sources[key] = fingerprint(Path(directory))
+            except PipelineError:
+                if key != "codal" or codal_collection_error is None:
+                    raise
+                # Stable sentinel: absence is explicit and cannot be mistaken
+                # for a valid empty CODAL snapshot or human-approved evidence.
+                unavailable = {"status": "UNAVAILABLE", "files": {}, "file_count": 0}
+                canonical = json.dumps(unavailable, ensure_ascii=False, sort_keys=True,
+                                       separators=(",", ":"))
+                unavailable["sha256"] = hashlib.sha256(canonical.encode()).hexdigest()
+                sources[key] = unavailable
+        if codal_collection_error:
+            sources["codal"]["collection_status"] = "FAILED_OR_INCOMPLETE"
         previous = previous_run(run_root, run_id)
         old_sources = previous.get("source_fingerprints", {})
         source_changes = {key: file_diff(old_sources.get(key), value)
@@ -496,7 +519,10 @@ def run(config_path: Path, run_id: str | None = None, resume: bool = False,
                                     evidence / "_shared/orchestrator/review_approvals.jsonl"))
         approval_path = (root / approval_path).resolve() if not approval_path.is_absolute() else approval_path
         approval = latest_approval(approval_path)
-        codal_unapproved = approval.get("codal_snapshot_sha256") != codal_hash
+        codal_unapproved = (
+            codal_collection_error is not None
+            or approval.get("codal_snapshot_sha256") != codal_hash
+        )
         approved_ids = approval.get("identity_sha256", {})
         identity_unapproved_slugs = {
             slug for slug, value in identity_hashes.items()
@@ -522,7 +548,10 @@ def run(config_path: Path, run_id: str | None = None, resume: bool = False,
         blocked = codal_unapproved
 
         plan = {
-            "codal_changed": codal_changed, "tsetmc_changed": tsetmc_changed,
+            "codal_changed": codal_changed,
+            "codal_collection_failed": codal_collection_error is not None,
+            "codal_collection_error": codal_collection_error,
+            "tsetmc_changed": tsetmc_changed,
             "adjustment_ledger_changed": input_changed, "identity_changed": identity_changed,
             "source_file_changes": source_changes, "daily_record_changes": record_changes,
             "adjustment_input_changes": input_changes, "identity_changes": identity_changes,
@@ -542,8 +571,17 @@ def run(config_path: Path, run_id: str | None = None, resume: bool = False,
                          "review_approval_file": str(approval_path), "change_plan": plan})
 
         if blocked:
-            manifest.update({"state": "BLOCKED_REVIEW_REQUIRED",
-                             "blocked_reason": "Review the exact CODAL snapshot and instrument identity; append an owner acknowledgement. No adjustment was run.",
+            blocked_state = (
+                "BLOCKED_CODAL_ACQUISITION" if codal_collection_error
+                else "BLOCKED_REVIEW_REQUIRED"
+            )
+            blocked_reason = (
+                "CODAL acquisition failed or was incomplete. TSETMC acquisition was retained; "
+                "no adjustment was run. Resume CODAL acquisition and review the exact evidence snapshot."
+                if codal_collection_error else
+                "Review the exact CODAL snapshot and instrument identity; append an owner acknowledgement. No adjustment was run."
+            )
+            manifest.update({"state": blocked_state, "blocked_reason": blocked_reason,
                              "completed_at": now()})
             atomic_json(manifest_path, manifest)
             append_event(history, {"at": now(), "run_id": run_id, "state": manifest["state"]})
