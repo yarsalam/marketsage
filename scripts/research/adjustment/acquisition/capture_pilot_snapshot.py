@@ -206,7 +206,7 @@ def acquire_symbol(row: dict, raw_root: Path, timeout: int, retries: int, pace: 
     code = row["ins_code"]
     folder = raw_root / row["slug"]
     folder.mkdir(parents=True, exist_ok=True)
-    bodies, coverage, errors, warnings = {}, [], [], []
+    bodies, coverage, errors, warnings, artifacts = {}, [], [], [], {}
     expected = {
         "A0": None, "A1": None, "DAILY": ("closingPriceDaily", list),
         "PA": ("priceAdjust", list), "SC": ("instrumentShareChange", list),
@@ -223,6 +223,7 @@ def acquire_symbol(row: dict, raw_root: Path, timeout: int, retries: int, pace: 
                 tmp = target.with_suffix(".tmp")
                 tmp.write_bytes(raw)
                 tmp.replace(target)
+            artifacts[name] = {"path": str(target), "bytes": len(raw), "sha256": sha(raw), "url": url}
             if name in ("A0", "A1"):
                 parsed = parse_chart(raw)
             else:
@@ -234,7 +235,7 @@ def acquire_symbol(row: dict, raw_root: Path, timeout: int, retries: int, pace: 
         except Exception as exc:
             message = f"{name}: {type(exc).__name__}: {exc}"
             (warnings if name == "CODAL" else errors).append(message)
-    return bodies, sorted({x for x in coverage if x}), errors, warnings
+    return bodies, sorted({x for x in coverage if x}), errors, warnings, artifacts
 
 
 def derive_row(candidate: dict, bodies: dict, as_of: date) -> dict:
@@ -354,11 +355,15 @@ def main() -> int:
     last_raw = request(LAST_DAY, args.timeout, args.retries, args.pace)
     as_of = parse_last_day(last_raw.decode("utf-8-sig", errors="replace"))
     (out / "raw").mkdir(exist_ok=True)
+    last_path = out / "raw" / "last_possible_trading_day.response"
+    last_path.write_bytes(last_raw)
     manifest_path = out / "capture_manifest.json"
     manifest = {"schema": "marketsage.pilot.snapshot.capture.v1", "as_of_date": as_of.isoformat(),
                 "started_at_utc": datetime.now(timezone.utc).isoformat(),
                 "catalog_sha256": sha(args.catalog.read_bytes()), "candidate_count": len(rows),
-                "completed": [], "blocked": {}, "production_approved": False}
+                "completed": [], "blocked": {}, "warnings": {}, "raw_sources": {},
+                "production_approved": False}
+    manifest["last_possible_trading_day"] = {"path": str(last_path), "bytes": len(last_raw), "sha256": sha(last_raw)}
     if manifest_path.exists():
         previous = json.loads(manifest_path.read_text(encoding="utf-8"))
         if previous.get("catalog_sha256") != manifest["catalog_sha256"] or previous.get("as_of_date") != manifest["as_of_date"]:
@@ -368,13 +373,14 @@ def main() -> int:
     output_rows = []
     for index, candidate in enumerate(rows, 1):
         try:
-            bodies, coverage, errors, warnings = acquire_symbol(candidate, out / "raw", args.timeout, args.retries, args.pace)
+            bodies, coverage, errors, warnings, artifacts = acquire_symbol(candidate, out / "raw", args.timeout, args.retries, args.pace)
             derived = derive_row(candidate, bodies, as_of)
             derived["_capture_errors"] = errors
             derived["_capture_warnings"] = warnings
             output_rows.append(derived)
             manifest["completed"] = sorted(set(manifest["completed"]) | {candidate["slug"]})
             manifest["blocked"].pop(candidate["slug"], None)
+            manifest.setdefault("raw_sources", {})[candidate["slug"]] = artifacts
             if warnings:
                 manifest.setdefault("warnings", {})[candidate["slug"]] = warnings
             else:
