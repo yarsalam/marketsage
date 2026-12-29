@@ -116,7 +116,7 @@ def test_v7_pipeline_blocks_codal_only_unsupported_event_instead_of_silently_ski
     })
     bundle.write_text(json.dumps(data, ensure_ascii=False), encoding="utf-8")
 
-    with pytest.raises(PipelineInputError, match="UNSUPPORTED_CORPORATE_ACTION_TYPE:RIGHTS_ISSUE"):
+    with pytest.raises(PipelineInputError, match="V7 rights/subscription evidence gate rejected event=evt-rights-1"):
         run(SimpleNamespace(bundle=str(bundle), raw_csv=str(raw), output_dir=str(tmp_path / "out"),
                             symbol="فولاد", ins_code="46348559193224090"))
 
@@ -128,7 +128,7 @@ def test_v7_pipeline_blocks_known_unsupported_event_even_with_pa_sc_observation(
     data["decisions"][0]["payload"]["event_type"] = "RIGHTS_ISSUE"
     bundle.write_text(json.dumps(data, ensure_ascii=False), encoding="utf-8")
 
-    with pytest.raises(PipelineInputError, match="UNSUPPORTED_CORPORATE_ACTION_TYPE:RIGHTS_ISSUE"):
+    with pytest.raises(PipelineInputError, match="requires exactly one CODAL/ISSUER_NOTICE review observation"):
         run(SimpleNamespace(bundle=str(bundle), raw_csv=str(raw), output_dir=str(tmp_path / "out"),
                             symbol="فولاد", ins_code="46348559193224090"))
 
@@ -154,9 +154,9 @@ def test_event_taxonomy_exposes_known_types_and_only_two_processing_paths():
     assert resolve_event_type("capital_increase").processing_path is ProcessingPath.PA_SC_FACTOR_GATE
     rights = next(item for item in event_type_catalog()
                   if item["event_type"] == CorporateActionType.RIGHTS_ISSUE.value)
-    assert rights["processing_path"] == ProcessingPath.EVIDENCE_ONLY_UNSUPPORTED.value
-    with pytest.raises(ValueError, match="UNSUPPORTED_CORPORATE_ACTION_TYPE"):
-        resolve_event_type("RIGHTS_ISSUE")
+    assert rights["processing_path"] == ProcessingPath.EVIDENCE_REVIEW_GATE.value
+    assert resolve_event_type("RIGHTS_ISSUE").processing_path is ProcessingPath.EVIDENCE_REVIEW_GATE
+    assert resolve_event_type("RIGHTS_SUBSCRIPTION").processing_path is ProcessingPath.EVIDENCE_REVIEW_GATE
 
 
 def test_v7_pipeline_rejects_cross_instrument_bundle(tmp_path):
