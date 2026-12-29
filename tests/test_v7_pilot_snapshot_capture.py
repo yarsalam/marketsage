@@ -31,7 +31,7 @@ def test_derive_refuses_missing_identity_verification():
         "symbol": "TEST", "slug": "ins-123", "ins_code": "123", "isin": "IRO1TEST0001",
         "company_name": "Test", "sector_code": "1234",
     }
-    with pytest.raises(CaptureError, match="identity response lacks"):
+    with pytest.raises(CaptureError, match="identity/info responses lack"):
         derive_row(candidate, {"A0": [{"date": date(2026, 12, 27), "volume": 1, "close": 10}],
                                "A1": [{"date": date(2026, 12, 27)}], "DAILY": [], "PA": [], "SC": [],
                                "IDENTITY": {}, "INFO": {}}, date(2026, 12, 27))
