@@ -64,7 +64,9 @@ def write_symbols_csv(symbols: list[dict], path: Path) -> None:
 
 
 def inspect_progress(symbols: list[dict], output_root: Path, run_id: str) -> dict:
-    complete, incomplete, failed = [], [], []
+    complete, incomplete, failed, retryable = [], [], [], []
+    completed_query_count = 0
+    rate_limited = []
     for item in symbols:
         run_dir = output_root / safe_component(item["symbol"]) / "runs" / safe_component(run_id)
         manifest_path = run_dir / "manifest.json"
@@ -77,24 +79,47 @@ def inspect_progress(symbols: list[dict], output_root: Path, run_id: str) -> dic
             failed.append({"symbol": item["symbol"], "reason": f"invalid manifest: {exc}"})
             continue
         progress = manifest.get("query_progress") or {}
-        bad_status = manifest.get("status") in {
-            "PAUSED_RATE_LIMIT", "PAUSED_NETWORK_OR_PARSE_ERROR", "FAILED_HTTP"
-        }
-        if bad_status:
-            failed.append({"symbol": item["symbol"], "reason": manifest.get("stopped_reason", manifest.get("status"))})
+        completed_query_count += sum(
+            bool(progress.get(query, {}).get("completed")) for query in REQUIRED_QUERIES
+        )
+        status = manifest.get("status")
+        if status == "PAUSED_RATE_LIMIT":
+            rate_limited.append({
+                "symbol": item["symbol"],
+                "reason": manifest.get("stopped_reason", status),
+            })
+        elif status == "PAUSED_NETWORK_OR_PARSE_ERROR":
+            # A transient network/parse issue is symbol-scoped. Preserve it and
+            # let other symbols continue; later rounds may resume this checkpoint.
+            retryable.append({
+                "symbol": item["symbol"],
+                "reason": manifest.get("stopped_reason", status),
+            })
+            incomplete.append(item["symbol"])
+        elif status == "FAILED_HTTP":
+            failed.append({"symbol": item["symbol"], "reason": manifest.get("stopped_reason", status)})
         elif all(bool(progress.get(query, {}).get("completed")) for query in REQUIRED_QUERIES):
             complete.append(item["symbol"])
         else:
             incomplete.append(item["symbol"])
+    blocked = bool(rate_limited) or (not incomplete and bool(failed))
+    status = (
+        "CODAL_DISCOVERY_COMPLETE" if len(complete) == len(symbols) and not failed and not rate_limited
+        else "CODAL_ACQUISITION_BLOCKED" if blocked
+        else "CODAL_ACQUISITION_INCOMPLETE"
+    )
     return {
         "complete_count": len(complete),
         "incomplete_count": len(incomplete),
-        "failed_count": len(failed),
+        "failed_count": len(failed) + len(rate_limited),
+        "retryable_count": len(retryable),
+        "completed_query_count": completed_query_count,
+        "required_query_count": len(symbols) * len(REQUIRED_QUERIES),
         "complete_symbols": complete,
         "incomplete_symbols": incomplete,
-        "failures": failed,
-        "status": "CODAL_DISCOVERY_COMPLETE" if len(complete) == 60 and not failed
-                  else "CODAL_ACQUISITION_BLOCKED" if failed else "CODAL_ACQUISITION_INCOMPLETE",
+        "failures": failed + rate_limited,
+        "retryable_failures": retryable,
+        "status": status,
     }
 
 
@@ -197,7 +222,7 @@ def main() -> int:
     for round_no in range(1, args.max_rounds + 1):
         if progress["status"] != "CODAL_ACQUISITION_INCOMPLETE":
             break
-        before = progress["complete_count"]
+        before = progress["completed_query_count"]
         command = [
             sys.executable, str(COLLECTOR),
             "--symbols-file", str(args.symbols_csv),
@@ -214,14 +239,16 @@ def main() -> int:
         rounds.append({
             "round": round_no,
             "collector_returncode": result.returncode,
-            "completed_symbols_before": before,
+            "completed_queries_before": before,
+            "completed_queries_after": progress["completed_query_count"],
             "completed_symbols_after": progress["complete_count"],
             "incomplete_symbols_after": progress["incomplete_count"],
             "failed_symbols_after": progress["failed_count"],
+            "retryable_symbols_after": progress["retryable_count"],
         })
         if progress["status"] == "CODAL_ACQUISITION_BLOCKED":
             break
-        if progress["complete_count"] == before and result.returncode != 0:
+        if progress["completed_query_count"] == before and result.returncode != 0:
             break
 
     evidence_index = build_evidence_index(symbols, args.output_root, args.run_id)
