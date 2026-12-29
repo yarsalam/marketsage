@@ -53,9 +53,13 @@ def _fixtures(tmp_path):
         "incomplete_symbols": [x["symbol"] for x in symbols[1:]],
         "failures": [],
     }
+    metadata_path = tmp_path / "metadata.json"
+    metadata_path.write_text('{"TracingNo":"123","Title":"meeting"}', encoding="utf-8")
     letter = {
         "symbol": symbols[0]["symbol"], "letter_id": "1000:123",
         "tracing_no": "123", "title": "meeting",
+        "metadata_path": str(metadata_path),
+        "metadata_sha256": hashlib.sha256(metadata_path.read_bytes()).hexdigest(),
     }
     file_path = tmp_path / "report.pdf"
     file_path.write_bytes(b"%PDF-1.7 sample")
