@@ -96,7 +96,7 @@ def test_evidence_index_preserves_codal_metadata_and_file_validation(tmp_path):
     from scripts.research.adjustment.acquisition.download_codal_corporate_actions import safe_component
     run_id = "pilot-20261229"
     run_dir = tmp_path / safe_component(symbols[0]["symbol"]) / "runs" / safe_component(run_id)
-    letter_dir = run_dir / "letters" / "12345" / "capital increase"
+    letter_dir = run_dir / "letters" / "12345" / "capital_increase"
     letter_dir.mkdir(parents=True)
     letter = {
         "TracingNo": "12345", "Title": "capital increase",
