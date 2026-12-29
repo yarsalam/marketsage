@@ -1,6 +1,6 @@
 # MarketSage Adjustment Engine V7 — contracts and evidence gate
 
-Status: research foundation only. This package is not a price, volume, or total-return engine and is not production-approved.
+Status: research-only adjustment and total-return pipeline with manual evidence gates. It is not production-approved.
 
 ## V7.1 integrity hardening
 
@@ -18,14 +18,14 @@ The V7.2 cashflow gate separately approves a CODAL/issuer-evidenced cash dividen
 
 V7.2 currently supports only positive gross cash dividends denominated as IRR per share and paid to the investor. Toman-denominated values must be converted and explicitly reviewed before entry. Rights subscriptions, taxes, withholding, multiple payment tranches, foreign-currency conversion and non-cash distributions remain unsupported and must stay unapproved.
 
-The V7.2 pipeline builds a research-only Total Return index when at least one approved cash dividend is present. It reinvests each dividend at the entitlement (ex-date) close, normalizes per-share cash amounts by later approved non-dividend price factors, and rejects a cashflow event if the same event is already represented by a price factor. The index is not emitted when no approved cashflows exist. The legacy adjusted-close-only script is disabled because it could not calculate Total Return.
+The V7.2 pipeline builds adjusted OHLCV research output from approved PA/SC factors and a research-only Total Return index when at least one approved cash dividend is present. It reinvests each dividend at the entitlement (ex-date) close and normalizes per-share cash amounts by later approved non-dividend price factors. Events with no linked PA/SC factor observation (except separately gated CASH_DIVIDEND events) now block the run; CODAL-only rights issues and other unsupported events cannot be silently skipped while a partial adjusted series is emitted. The legacy adjusted-close-only script is disabled because it could not calculate Total Return.
 
 ## Explicit limitations
 
 - The gate does not establish authenticity of the human reviewer or legal authenticity of a document; SHA-256 establishes byte identity/integrity only.
 - It does not calculate provider factors or infer event relationships.
-- It does not yet provide a separate approved cashflow gate.
-- It does not calculate adjusted OHLCV, normalized volume, Total Return, or publish production data.
+- Rights subscriptions, paid/free/mixed capital classification, taxes, withholding, multiple payment tranches, FX conversion and non-cash distributions remain unsupported and must block approval until implemented.
+- It does not publish production data or promote accepted series.
 - A manually verified decision is still only as sound as its cited evidence and review process.
 
 Run:
