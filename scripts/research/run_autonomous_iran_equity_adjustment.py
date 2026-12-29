@@ -23,7 +23,7 @@ from typing import Any
 
 SYMBOL = "فولاد"
 INS_CODE = "46348559193224090"
-ROOT = Path(__file__).resolve().parents[4]
+ROOT = Path(__file__).resolve().parents[2]
 ACQ = ROOT / "scripts/research/adjustment/acquisition"
 SYMBOL_DIR = ROOT / "data/market-research/iran-equities/adjustment-evidence/foolad"
 
@@ -254,7 +254,7 @@ def main() -> int:
     else:
         report["provider_runs"]["tsetmc"] = {"status": "SKIPPED"}
 
-    codal_root = run_dir / "codal"
+    codal_root = args.output_root.resolve() / "codal_archive"
     if not args.skip_codal:
         command = [sys.executable, str(ACQ / "download_codal_corporate_actions.py"),
                    "--symbols", args.symbol, "--output-root", str(codal_root),
@@ -323,7 +323,7 @@ def main() -> int:
     elif not a1_path.is_file():
         report["gaps"].append({"source": "TSETMC_A1", "gap": "A1_UNAVAILABLE"})
 
-    event_count = len(set(event_date(x) for x in pa_rows) | set(event_date(x) for x in sc_rows))
+    event_count = int(report["adjustment"].get("feed_based", {}).get("unique_event_dates", 0))
     report["adjustment"]["feed_event_dates"] = event_count
     report["adjustment"]["codal_discovered_letters"] = report["provider_runs"].get("codal", {}).get("letters", 0)
     if event_count:
