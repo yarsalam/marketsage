@@ -70,6 +70,8 @@ def build_total_return_series(
             raise TotalReturnError("cashflow instrument identity mismatch")
         if flow.currency != adapted.currency:
             raise TotalReturnError("cashflow currency differs from adjusted price series")
+        if flow.amount_unit != "IRR_PER_SHARE" or flow.amount_basis != "GROSS":
+            raise TotalReturnError("cashflow amount unit or gross/net basis is unsupported")
         if flow.direction != "TO_INVESTOR" or flow.flow_type != "CASH_DIVIDEND":
             raise TotalReturnError("unsupported cashflow direction or type")
         if flow.event_id in seen_events:
