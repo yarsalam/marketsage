@@ -11,6 +11,7 @@ from .contracts import (
 )
 from .capital_increase_review import ReviewedCapitalIncreaseMechanics, CapitalIncreaseSource
 from .rights_subscription_review import ReviewedRightsSubscriptionMechanics
+from .rights_allocation_review import ReviewedRightsAllocationLifecycle
 
 @dataclass(frozen=True, slots=True)
 class GateResult:
@@ -20,7 +21,7 @@ class GateResult:
     reasons: Tuple[str, ...]
     factor: Decimal | None = None
     decision_id: str | None = None
-    approved_output: ApprovedPriceFactor | ApprovedVolumeFactor | ApprovedCashflow | ReviewedCapitalIncreaseMechanics | ReviewedRightsSubscriptionMechanics | None = None
+    approved_output: ApprovedPriceFactor | ApprovedVolumeFactor | ApprovedCashflow | ReviewedCapitalIncreaseMechanics | ReviewedRightsSubscriptionMechanics | ReviewedRightsAllocationLifecycle | None = None
 
 class EvidenceGate:
     """Approves only fully evidenced, uniquely resolved decisions for one observation."""
@@ -380,6 +381,108 @@ class EvidenceGate:
                 if dates.get(EventDateKind.REGISTRATION_DATE.value) else None,
             evidence_ids=ordered,
             evidence_hashes=tuple(sorted({evidence_by_id[x].sha256 for x in ordered})),
+        )
+        return GateResult(True, event.event_id, dimension, (), None, decision.decision_id, output)
+
+
+    def review_rights_allocation_lifecycle(self, event, observation, records, evidence_refs=()):
+        """Review each rights allocation quantity independently, without inferred reconciliation."""
+        records, evidence_refs = tuple(records), tuple(evidence_refs)
+        dimension = DecisionDimension.RIGHTS_ALLOCATION_LIFECYCLE
+        reasons = []
+        if not isinstance(event, CorporateActionEvent) or not isinstance(observation, SourceObservation):
+            return GateResult(False, getattr(event, "event_id", ""), dimension,
+                              ("INVALID_EVENT_OR_OBSERVATION_TYPE",))
+        if event.event_type not in {"RIGHTS_ISSUE", "RIGHTS_SUBSCRIPTION"}:
+            reasons.append("UNSUPPORTED_RIGHTS_ALLOCATION_EVENT_TYPE")
+        if observation.source_kind not in {SourceKind.CODAL, SourceKind.ISSUER_NOTICE}:
+            reasons.append("WRONG_SOURCE_KIND:EXPECTED_CODAL_OR_ISSUER_NOTICE")
+        if observation.observation_id not in event.source_observation_ids:
+            reasons.append("OBSERVATION_NOT_LINKED_TO_EVENT")
+        if observation.instrument != event.instrument:
+            reasons.append("INSTRUMENT_IDENTITY_MISMATCH")
+
+        evidence_by_id = {}
+        for item in evidence_refs:
+            if not isinstance(item, EvidenceReference):
+                reasons.append("INVALID_EVIDENCE_REFERENCE_TYPE")
+                continue
+            if item.evidence_id in evidence_by_id:
+                reasons.append(f"DUPLICATE_EVIDENCE_ID:{item.evidence_id}")
+            evidence_by_id[item.evidence_id] = item
+
+        decision, errors = self._check(records, event.event_id, dimension, evidence_by_id)
+        reasons.extend(errors)
+        if decision is None:
+            return GateResult(False, event.event_id, dimension, tuple(dict.fromkeys(reasons)))
+
+        payload = decision.payload
+        quantity_fields = (
+            ("offered_rights_shares", "offered_evidence_ids"),
+            ("subscribed_rights_shares", "subscribed_evidence_ids"),
+            ("allotted_shares", "allotted_evidence_ids"),
+            ("unallocated_rights_shares", "unallocated_evidence_ids"),
+            ("registered_shares", "registered_evidence_ids"),
+        )
+        quantities, refs_by_field, all_ids = {}, {}, set()
+        for quantity_key, refs_key in quantity_fields:
+            try:
+                quantity = Decimal(str(payload[quantity_key]))
+                if not quantity.is_finite() or quantity < 0 or quantity != quantity.to_integral_value():
+                    raise ValueError
+            except (KeyError, InvalidOperation, TypeError, ValueError):
+                reasons.append(f"INVALID_OR_MISSING_RIGHTS_ALLOCATION_QUANTITY:{quantity_key}")
+                continue
+            refs = payload.get(refs_key)
+            if not isinstance(refs, (list, tuple)) or not refs:
+                reasons.append(f"RIGHTS_ALLOCATION_EVIDENCE_REQUIRED:{quantity_key}")
+                refs = ()
+            refs = tuple(str(ref).strip() for ref in refs)
+            if any(not ref for ref in refs) or len(set(refs)) != len(refs):
+                reasons.append(f"INVALID_RIGHTS_ALLOCATION_EVIDENCE:{quantity_key}")
+            if not set(refs).issubset(set(decision.evidence_ids)):
+                reasons.append(f"RIGHTS_ALLOCATION_EVIDENCE_NOT_COVERED:{quantity_key}")
+            if any(ref not in evidence_by_id for ref in refs):
+                reasons.append(f"UNRESOLVED_RIGHTS_ALLOCATION_EVIDENCE:{quantity_key}")
+            quantities[quantity_key] = quantity
+            refs_by_field[refs_key] = refs
+            all_ids.update(refs)
+
+        registration_dates = [
+            item for item in event.typed_dates if item.kind is EventDateKind.REGISTRATION_DATE
+        ]
+        if len(registration_dates) > 1:
+            reasons.append("DUPLICATE_TYPED_RIGHTS_REGISTRATION_DATE")
+        registration_date = registration_dates[0].value if registration_dates else None
+        if registration_dates:
+            date_refs = set(registration_dates[0].evidence_ids)
+            if not date_refs.issubset(set(decision.evidence_ids)):
+                reasons.append("RIGHTS_ALLOCATION_DECISION_MISSING_REGISTRATION_DATE_EVIDENCE")
+            if any(ref not in evidence_by_id for ref in date_refs):
+                reasons.append("UNRESOLVED_RIGHTS_ALLOCATION_REGISTRATION_DATE_EVIDENCE")
+            all_ids.update(date_refs)
+
+        if reasons:
+            return GateResult(False, event.event_id, dimension, tuple(dict.fromkeys(reasons)))
+        all_ids.update(decision.evidence_ids)
+        ordered_ids = tuple(sorted(all_ids))
+        output = ReviewedRightsAllocationLifecycle(
+            event_id=event.event_id,
+            instrument_hash=event.instrument.identity_hash,
+            observation_id=observation.observation_id,
+            decision_id=decision.decision_id,
+            offered_rights_shares=quantities["offered_rights_shares"],
+            subscribed_rights_shares=quantities["subscribed_rights_shares"],
+            allotted_shares=quantities["allotted_shares"],
+            unallocated_rights_shares=quantities["unallocated_rights_shares"],
+            registered_shares=quantities["registered_shares"],
+            offered_evidence_ids=refs_by_field["offered_evidence_ids"],
+            subscribed_evidence_ids=refs_by_field["subscribed_evidence_ids"],
+            allotted_evidence_ids=refs_by_field["allotted_evidence_ids"],
+            unallocated_evidence_ids=refs_by_field["unallocated_evidence_ids"],
+            registered_evidence_ids=refs_by_field["registered_evidence_ids"],
+            evidence_hashes=tuple(sorted({evidence_by_id[x].sha256 for x in ordered_ids})),
+            registration_date=registration_date,
         )
         return GateResult(True, event.event_id, dimension, (), None, decision.decision_id, output)
 
