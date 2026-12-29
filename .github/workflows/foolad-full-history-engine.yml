@@ -41,15 +41,17 @@ jobs:
       - name: Run full-history regression
         run: python -m unittest discover -s tests -p "test_foolad_full_history_builder.py" -v
       - name: Build all research series
-        run: |
-          python scripts/research/build_foolad_final_adjustment.py \
-            --symbol-dir data/market-research/iran-equities/adjustment-evidence/foolad \
-            --output-dir "${RUNNER_TEMP}/foolad-full-history" \
-            --raw-a0 data/market-research/iran-equities/adjustment-evidence/_shared/official_chart_validation/foolad_official_chart_raw.decoded.csv \
-            --adjusted-a1 data/market-research/iran-equities/adjustment-evidence/_shared/official_chart_validation/foolad_official_chart_adjusted.decoded.csv \
-            --price-adjust data/market-research/iran-equities/adjustment-evidence/foolad/raw/tsetmc/foolad_price_adjust_raw.json \
-            --share-change data/market-research/iran-equities/adjustment-evidence/foolad/raw/tsetmc/foolad_share_change_raw.json \
-            --event-ledger data/market-research/iran-equities/adjustment-evidence/foolad/event-ledger.csv \\\n            --tr-event-ledger data/market-research/iran-equities/adjustment-evidence/foolad/theoretical_total_return_event_ledger.csv \\\n            --rights-valuation-ledger data/market-research/iran-equities/adjustment-evidence/foolad/rights_theoretical_valuation_ledger.csv
+        run: >-
+          python scripts/research/build_foolad_final_adjustment.py
+          --symbol-dir data/market-research/iran-equities/adjustment-evidence/foolad
+          --output-dir "${RUNNER_TEMP}/foolad-full-history"
+          --raw-a0 data/market-research/iran-equities/adjustment-evidence/_shared/official_chart_validation/foolad_official_chart_raw.decoded.csv
+          --adjusted-a1 data/market-research/iran-equities/adjustment-evidence/_shared/official_chart_validation/foolad_official_chart_adjusted.decoded.csv
+          --price-adjust data/market-research/iran-equities/adjustment-evidence/foolad/raw/tsetmc/foolad_price_adjust_raw.json
+          --share-change data/market-research/iran-equities/adjustment-evidence/foolad/raw/tsetmc/foolad_share_change_raw.json
+          --event-ledger data/market-research/iran-equities/adjustment-evidence/foolad/event-ledger.csv
+          --tr-event-ledger data/market-research/iran-equities/adjustment-evidence/foolad/theoretical_total_return_event_ledger.csv
+          --rights-valuation-ledger data/market-research/iran-equities/adjustment-evidence/foolad/rights_theoretical_valuation_ledger.csv
       - name: Upload reproducible research outputs
         uses: actions/upload-artifact@v4
         with:
