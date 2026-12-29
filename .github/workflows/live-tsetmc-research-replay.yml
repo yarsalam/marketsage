@@ -12,6 +12,7 @@ on:
       - "scripts/research/adjustment/acquisition/capture_pilot_snapshot.py"
       - "scripts/research/adjustment/acquisition/select_pilot_60.py"
       - "scripts/research/adjustment/acquisition/acquire_pilot_codal_evidence.py"
+      - "scripts/research/adjustment/acquisition/build_pilot_60_acquisition_report.py"
       - "scripts/research/adjustment/acquisition/download_codal_corporate_actions.py"
       - "scripts/research/adjustment/audit/replay_committed_foolad.py"
       - "marketsage_adjustment_engine_v4/**"
@@ -78,6 +79,17 @@ jobs:
             --symbols-csv "$RUNNER_TEMP/pilot-60-snapshot/pilot_60_codal_symbols.csv" \
             --summary-json "$RUNNER_TEMP/pilot-60-snapshot/pilot_60_codal_summary.json" \
             --evidence-index-json "$RUNNER_TEMP/pilot-60-snapshot/pilot_60_codal_evidence_index.json"
+
+      - name: Build per-symbol Pilot 60 acquisition gap report
+        if: always() && steps.pilot-selection.outcome == 'success'
+        run: |
+          python scripts/research/adjustment/acquisition/build_pilot_60_acquisition_report.py \
+            --selection "$RUNNER_TEMP/pilot-60-snapshot/pilot_60_selection.json" \
+            --capture-manifest "$RUNNER_TEMP/pilot-60-snapshot/capture_manifest.json" \
+            --metrics-csv "$RUNNER_TEMP/pilot-60-snapshot/pilot_snapshot_metrics.csv" \
+            --codal-summary "$RUNNER_TEMP/pilot-60-snapshot/pilot_60_codal_summary.json" \
+            --codal-index "$RUNNER_TEMP/pilot-60-snapshot/pilot_60_codal_evidence_index.json" \
+            --output-json "$RUNNER_TEMP/pilot-60-snapshot/pilot_60_acquisition_report.json"
 
       - name: Ensure optional pilot evidence artifact directory exists
         if: always()
