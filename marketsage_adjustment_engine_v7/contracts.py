@@ -275,6 +275,7 @@ class ApprovedVolumeFactor:
 
 @dataclass(frozen=True, slots=True)
 class VerifiedCashflow:
+    """Legacy unbound cashflow record; not accepted by the V7 gate or Total Return engine."""
     event_id: str
     amount: Decimal
     currency: str
