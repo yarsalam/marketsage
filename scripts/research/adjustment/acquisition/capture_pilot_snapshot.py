@@ -255,7 +255,14 @@ def derive_row(candidate: dict, bodies: dict, as_of: date) -> dict:
     # Identity and sector must be explicitly verified before a symbol enters the snapshot.
     provider_isin = first_value(identity, ("cIsin", "cisin", "ISIN"))
     provider_code = first_value(info, ("insCode", "inscode", "InsCode")) or first_value(identity, ("insCode", "inscode", "InsCode"))
-    provider_sector = first_value(identity, ("cSecVal", "csecval", "sectorCode")) or first_value(info, ("cSecVal", "csecval", "sectorCode"))
+    identity_subsector = identity.get("subSector") if isinstance(identity.get("subSector"), dict) else {}
+    info_subsector = info.get("subSector") if isinstance(info.get("subSector"), dict) else {}
+    provider_sector = (
+        first_value(identity_subsector, ("cSoSecVal", "csosecval", "subSectorCode"))
+        or first_value(info_subsector, ("cSoSecVal", "csosecval", "subSectorCode"))
+        or first_value(identity, ("cSoSecVal", "csosecval", "subSectorCode", "cSecVal", "csecval", "sectorCode"))
+        or first_value(info, ("cSoSecVal", "csosecval", "subSectorCode", "cSecVal", "csecval", "sectorCode"))
+    )
     if provider_isin and str(provider_isin).strip() != candidate["isin"]:
         raise CaptureError("TSETMC identity ISIN mismatch")
     if provider_code and str(provider_code).strip() != candidate["ins_code"]:
