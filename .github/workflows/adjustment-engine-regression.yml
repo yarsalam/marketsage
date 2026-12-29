@@ -85,6 +85,7 @@ jobs:
             tests/test_v7_pipeline.py \
             tests/test_v7_cashflow_gate.py \
             tests/test_v7_total_return.py \
+            tests/test_legacy_total_return_guard.py \
             tests/test_v7_candidate_universe.py \
             tests/test_v7_pilot_60_selection.py \
             tests/test_v7_pilot_snapshot_capture.py \
