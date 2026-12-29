@@ -24,7 +24,7 @@ def bundle_data():
              "payload_sha256": "c" * 64, "source_locator": "tsetmc://pa1"}
         ],
         "events": [{
-            "event_id": "evt1", "event_type": "CASH_DIVIDEND",
+            "event_id": "evt1", "event_type": "CAPITAL_INCREASE",
             "source_observation_ids": ["pa1"],
             "typed_dates": [{"value": "2024-01-03", "kind": "FIRST_AFFECTED_SESSION",
                              "evidence_ids": ["edate"]}],
@@ -32,7 +32,7 @@ def bundle_data():
         "decisions": [
             {"decision_id": "d-class", "subject_id": "evt1", "dimension": "EVENT_CLASSIFICATION",
              "outcome": "MANUALLY_VERIFIED", "actor": "reviewer", "rationale": "reviewed",
-             "evidence_ids": ["e1"], "payload": {"event_type": "CASH_DIVIDEND"}},
+             "evidence_ids": ["e1"], "payload": {"event_type": "CAPITAL_INCREASE"}},
             {"decision_id": "d-link", "subject_id": "evt1", "dimension": "SOURCE_LINK",
              "outcome": "MANUALLY_VERIFIED", "actor": "reviewer", "rationale": "reviewed",
              "evidence_ids": ["e1"], "payload": {"event_id": "evt1", "observation_id": "pa1"}},
@@ -126,3 +126,81 @@ def test_committed_foolad_review_bundle_loads_and_fails_closed_pending_human_rev
     assert result.approved is False
     assert result.approved_output is None
     assert any(reason.startswith("NOT_MANUALLY_VERIFIED:") for reason in result.reasons)
+
+
+
+def cash_dividend_bundle_data():
+    evidence = [
+        {"evidence_id": key, "source_kind": "CODAL", "locator": f"codal://{key}",
+         "sha256": digest, "retrieved_at": "2026-01-01T00:00:00+00:00"}
+        for key, digest in (
+            ("e-class", "a" * 64), ("e-source", "b" * 64),
+            ("e-quality", "c" * 64), ("e-ex", "d" * 64), ("e-pay", "e" * 64),
+        )
+    ]
+    return {
+        "schema_version": 1,
+        "instrument": {"symbol": "فولاد", "ins_code": "46348559193224090"},
+        "evidence": evidence,
+        "observations": [{
+            "observation_id": "codal-div-1", "source_kind": "CODAL",
+            "provider_date": "2026-03-10", "payload_sha256": "f" * 64,
+            "source_locator": "codal://letter/1003037", "native_key": "1003037",
+        }],
+        "events": [{
+            "event_id": "evt-div-1", "event_type": "CASH_DIVIDEND",
+            "source_observation_ids": ["codal-div-1"],
+            "typed_dates": [
+                {"value": "2024-01-03", "kind": "EX_DATE", "evidence_ids": ["e-ex"]},
+                {"value": "2024-02-01", "kind": "PAYMENT_DATE", "evidence_ids": ["e-pay"]},
+            ],
+        }],
+        "decisions": [
+            {"decision_id": "d-class", "subject_id": "evt-div-1", "dimension": "EVENT_CLASSIFICATION",
+             "outcome": "MANUALLY_VERIFIED", "actor": "reviewer", "rationale": "reviewed",
+             "evidence_ids": ["e-class"], "payload": {"event_type": "CASH_DIVIDEND"}},
+            {"decision_id": "d-source", "subject_id": "evt-div-1", "dimension": "SOURCE_LINK",
+             "outcome": "MANUALLY_VERIFIED", "actor": "reviewer", "rationale": "linked",
+             "evidence_ids": ["e-source"], "payload": {"event_id": "evt-div-1", "observation_id": "codal-div-1"}},
+            {"decision_id": "d-quality", "subject_id": "evt-div-1", "dimension": "EVIDENCE_QUALITY",
+             "outcome": "MANUALLY_VERIFIED", "actor": "reviewer", "rationale": "accepted",
+             "evidence_ids": ["e-quality"], "payload": {"quality_status": "ACCEPTED", "quarantined": False}},
+            {"decision_id": "d-cashflow", "subject_id": "evt-div-1", "dimension": "CASHFLOW",
+             "outcome": "MANUALLY_VERIFIED", "actor": "reviewer", "rationale": "amount and dates verified",
+             "evidence_ids": ["e-class", "e-source", "e-quality", "e-ex", "e-pay"],
+             "payload": {"flow_type": "CASH_DIVIDEND", "amount_per_share": "10",
+                         "currency": "IRR", "direction": "TO_INVESTOR",
+                         "entitlement_date": "2024-01-03", "payment_date": "2024-02-01"}},
+        ],
+    }
+
+
+def test_v7_pipeline_publishes_total_return_only_from_approved_cashflows(tmp_path):
+    bundle = tmp_path / "cashflow-bundle.json"
+    bundle.write_text(json.dumps(cash_dividend_bundle_data(), ensure_ascii=False), encoding="utf-8")
+    raw = tmp_path / "cashflow-raw.csv"
+    raw.write_text(
+        "date,open,high,low,close,final_price,volume,value,trades\\n"
+        "2024-01-02,100,101,99,100,100,10,1000,1\\n"
+        "2024-01-03,95,96,94,95,95,11,1100,1\\n"
+        "2024-01-04,96,97,95,96,96,12,1200,1\\n",
+        encoding="utf-8",
+    )
+    workspace = tmp_path / "cashflow-workspace"
+    assert run(SimpleNamespace(bundle=str(bundle), raw_csv=str(raw), output_dir=str(workspace),
+                                symbol="فولاد", ins_code="46348559193224090")) == 0
+    manifest = json.loads((workspace / "pipeline_manifest.json").read_text(encoding="utf-8"))
+    assert manifest["approved_cashflows"] == 1
+    assert manifest["approved_price_factors"] == 0
+    assert manifest["total_return_computed"] is True
+    assert manifest["total_return_status"] == "COMPUTED_RESEARCH_ONLY"
+    with (workspace / "total-return.csv").open(encoding="utf-8", newline="") as stream:
+        rows = list(csv.DictReader(stream))
+    assert rows[0]["total_return_index"] == "100"
+    assert rows[1]["cash_dividend_per_share_reinvested"] == "10"
+    assert float(rows[1]["total_return_index"]) == 105.0
+
+    target = tmp_path / "cashflow-published"
+    assert publish(SimpleNamespace(input_dir=str(workspace), output_dir=str(target))) == 0
+    assert (target / "total-return.csv").is_file()
+    assert (target / "approved-cashflows.json").is_file()
