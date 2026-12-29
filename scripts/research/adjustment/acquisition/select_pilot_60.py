@@ -51,6 +51,8 @@ def _number(row: dict[str, str], field: str, *, positive: bool = False, allow_mi
     except (TypeError, ValueError) as exc:
         raise SelectionError(f"{field} must be numeric: {raw!r}") from exc
     if not math.isfinite(value) or (value <= 0 if positive else value < 0):
+        if allow_missing and value == 0:
+            return None
         op = "positive" if positive else "non-negative"
         raise SelectionError(f"{field} must be {op}")
     return value
@@ -220,6 +222,10 @@ def select_pilot(rows: list[dict], as_of_date: str, source_sha256: str) -> dict:
                                    "source_coverage_count asc", "corporate_action_count desc"],
             "limitations": [
                 "Selection is a research sampling design, not an investment recommendation.",
+                "Candidate coverage is limited to the supplied TSETMC catalog; unlisted new candidates cannot be selected.",
+                "Instrument active status is a recent-trading proxy, not a legal listing-status certification.",
+                "Corporate-action counts are raw PA/SC source-record counts; duplicate or overlapping records may remain.",
+                "Unresolved-event count is the unreconciled PA/SC record count until CODAL legal-event matching is completed.",
                 "All inputs must come from one coherent as_of_date snapshot.",
                 "Source coverage labels are evidence-presence indicators, not quality approvals.",
                 "Selected instruments still require identity, source, event and output QA.",
