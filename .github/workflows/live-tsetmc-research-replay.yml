@@ -52,7 +52,7 @@ jobs:
           python scripts/research/adjustment/acquisition/capture_pilot_snapshot.py \
             --catalog "$RUNNER_TEMP/tsetmc-candidate-universe.csv" \
             --output-dir "$RUNNER_TEMP/pilot-60-snapshot" \
-            --pace 0.2 --timeout 30 --retries 2
+            --minimum-metrics-rows 60 --pace 0.2 --timeout 30 --retries 2
 
       - name: Select deterministic pilot 60 from complete snapshot
         id: pilot-selection
