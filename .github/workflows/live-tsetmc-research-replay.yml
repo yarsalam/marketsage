@@ -11,6 +11,8 @@ on:
       - "scripts/research/adjustment/acquisition/build_tsetmc_candidate_universe.py"
       - "scripts/research/adjustment/acquisition/capture_pilot_snapshot.py"
       - "scripts/research/adjustment/acquisition/select_pilot_60.py"
+      - "scripts/research/adjustment/acquisition/acquire_pilot_codal_evidence.py"
+      - "scripts/research/adjustment/acquisition/download_codal_corporate_actions.py"
       - "scripts/research/adjustment/audit/replay_committed_foolad.py"
       - "marketsage_adjustment_engine_v4/**"
       - "data/market-research/iran-equities/adjustment-evidence/foolad/identity.json"
@@ -25,7 +27,7 @@ jobs:
   live-research-replay:
     if: github.event_name == 'workflow_dispatch'
     runs-on: [self-hosted, linux, x64, marketsage-local, marketsage-research]
-    timeout-minutes: 90
+    timeout-minutes: 180
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -53,6 +55,7 @@ jobs:
             --pace 0.2 --timeout 30 --retries 2
 
       - name: Select deterministic pilot 60 from complete snapshot
+        id: pilot-selection
         if: steps.pilot-capture.outcome == 'success'
         run: |
           AS_OF_DATE="$(python -c 'import json,sys; print(json.load(open(sys.argv[1]))["as_of_date"])' \
@@ -61,6 +64,19 @@ jobs:
             --input "$RUNNER_TEMP/pilot-60-snapshot/pilot_snapshot_metrics.csv" \
             --expected-as-of-date "$AS_OF_DATE" \
             --output-json "$RUNNER_TEMP/pilot-60-snapshot/pilot_60_selection.json"
+      - name: Acquire direct CODAL evidence for selected pilot 60
+        id: pilot-codal
+        if: steps.pilot-selection.outcome == 'success'
+        continue-on-error: true
+        timeout-minutes: 80
+        run: |
+          python scripts/research/adjustment/acquisition/acquire_pilot_codal_evidence.py \
+            --selection "$RUNNER_TEMP/pilot-60-snapshot/pilot_60_selection.json" \
+            --output-root "$RUNNER_TEMP/pilot-60-codal" \
+            --run-id "pilot60-${{ github.run_id }}" \
+            --max-rounds 20 --max-search-requests 20 --delay 3 --download-delay 1 \
+            --symbols-csv "$RUNNER_TEMP/pilot-60-snapshot/pilot_60_codal_symbols.csv" \
+            --summary-json "$RUNNER_TEMP/pilot-60-snapshot/pilot_60_codal_summary.json"
 
       - name: Download live TSETMC data and run research-only adjustment replay
         run: |
@@ -76,6 +92,7 @@ jobs:
             ${{ runner.temp }}/tsetmc-candidate-universe.csv
             ${{ runner.temp }}/tsetmc-candidate-universe-summary.json
             ${{ runner.temp }}/pilot-60-snapshot
+            ${{ runner.temp }}/pilot-60-codal
           if-no-files-found: error
           retention-days: 14
 
