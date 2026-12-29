@@ -322,8 +322,17 @@ def main() -> int:
         manifest_path = tsetmc_dir / "acquisition_manifest.json"
         if manifest_path.exists():
             report["provider_runs"]["tsetmc"]["manifest"] = str(manifest_path)
-            report["provider_runs"]["tsetmc"]["manifest_status"] = json.loads(
-                manifest_path.read_text(encoding="utf-8")).get("status")
+            tsetmc_manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+            report["provider_runs"]["tsetmc"]["manifest_status"] = tsetmc_manifest.get("status")
+            for source_name in ("daily", "identity"):
+                source_status = (tsetmc_manifest.get("sources", {}).get(source_name, {}) or {}).get("status")
+                if source_status != "VALIDATED":
+                    report["gaps"].append({
+                        "source": f"TSETMC_{source_name.upper()}",
+                        "gap": "SOURCE_UNAVAILABLE_OR_INVALID",
+                        "status": source_status or "MISSING",
+                        "detail": (tsetmc_manifest.get("sources", {}).get(source_name, {}) or {}).get("error", ""),
+                    })
         else:
             report["gaps"].append({"source": "TSETMC", "gap": "ACQUISITION_MANIFEST_MISSING",
                                    "detail": result.get("stderr_tail", result.get("error", ""))})
