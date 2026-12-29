@@ -292,20 +292,6 @@ def main() -> int:
     else:
         report["provider_runs"]["tsetmc"] = {"status": "SKIPPED"}
 
-    codal_root = args.output_root.resolve() / "codal_archive"
-    if not args.skip_codal:
-        command = [sys.executable, str(ACQ / "download_codal_corporate_actions.py"),
-                   "--symbols", args.symbol, "--output-root", str(codal_root),
-                   "--run-id", "autonomous-resumable", "--scope", "corporate-actions",
-                   "--max-search-requests", str(args.codal_max_search_requests),
-                   "--delay", str(args.codal_delay), "--download-delay", str(args.download_delay),
-                   "--timeout", str(args.timeout)]
-        result = run_command(command, ROOT)
-        report["provider_runs"]["codal"] = result
-        report["provider_runs"]["codal"].update(codal_letter_summary(codal_root))
-    else:
-        report["provider_runs"]["codal"] = {"status": "SKIPPED"}
-
     # Adjust all valid TSETMC history/event data even when A1 or CODAL is absent.
     raw_dir = tsetmc_dir / "raw" / "tsetmc"
     a0_path = raw_dir / "a0_decoded_payload.txt"
@@ -369,6 +355,20 @@ def main() -> int:
     event_count = int(report["adjustment"].get("feed_based", {}).get(
         "unique_event_dates", len({event_date(x) for x in pa_rows} | {event_date(x) for x in sc_rows})
     ))
+    codal_root = args.output_root.resolve() / "codal_archive"
+    if not args.skip_codal:
+        command = [sys.executable, str(ACQ / "download_codal_corporate_actions.py"),
+                   "--symbols", args.symbol, "--output-root", str(codal_root),
+                   "--run-id", "autonomous-resumable", "--scope", "corporate-actions",
+                   "--max-search-requests", str(args.codal_max_search_requests),
+                   "--delay", str(args.codal_delay), "--download-delay", str(args.download_delay),
+                   "--timeout", str(args.timeout)]
+        result = run_command(command, ROOT)
+        report["provider_runs"]["codal"] = result
+        report["provider_runs"]["codal"].update(codal_letter_summary(codal_root))
+    else:
+        report["provider_runs"]["codal"] = {"status": "SKIPPED"}
+
     report["adjustment"]["feed_event_dates"] = event_count
     report["adjustment"]["codal_discovered_letters"] = report["provider_runs"].get("codal", {}).get("letters", 0)
     if event_count:
