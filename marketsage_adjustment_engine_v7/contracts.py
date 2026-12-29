@@ -303,6 +303,8 @@ class ApprovedCashflow:
 
     event_id: str
     amount_per_share: Decimal
+    amount_unit: str
+    amount_basis: str
     currency: str
     direction: str
     entitlement_date: date
@@ -320,6 +322,14 @@ class ApprovedCashflow:
         object.__setattr__(self, "amount_per_share", _decimal(self.amount_per_share, "amount_per_share"))
         if self.amount_per_share <= 0:
             raise ValueError("cash dividend amount_per_share must be positive")
+        amount_unit = _text(self.amount_unit, "amount_unit").upper()
+        if amount_unit != "IRR_PER_SHARE":
+            raise ValueError("V7.2 supports only IRR_PER_SHARE cash dividend amounts")
+        object.__setattr__(self, "amount_unit", amount_unit)
+        amount_basis = _text(self.amount_basis, "amount_basis").upper()
+        if amount_basis != "GROSS":
+            raise ValueError("V7.2 supports gross cash dividends only")
+        object.__setattr__(self, "amount_basis", amount_basis)
         object.__setattr__(self, "currency", _text(self.currency, "currency").upper())
         direction = _text(self.direction, "direction").upper()
         if direction != "TO_INVESTOR":
