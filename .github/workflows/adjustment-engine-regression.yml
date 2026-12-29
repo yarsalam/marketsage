@@ -87,6 +87,7 @@ jobs:
             tests/test_v7_pilot_60_selection.py \
             tests/test_v7_pilot_snapshot_capture.py \
             tests/test_v7_pilot_codal_acquisition.py
+            tests/test_v7_pilot_acquisition_report.py \
       - name: Compile adjustment packages
         run: |
           python -m compileall -q \
