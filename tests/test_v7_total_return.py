@@ -1,6 +1,7 @@
 from __future__ import annotations
 
-from datetime import date
+from datetime import date, datetime, timezone
+from decimal import Decimal
 
 import pytest
 
@@ -9,15 +10,52 @@ from marketsage_adjustment_engine_v7.engine_adapter import (
     AdaptedSeries, AppliedFactor, adapt_approved_factors,
 )
 from marketsage_adjustment_engine_v7.gate import EvidenceGate, GateResult
-from marketsage_adjustment_engine_v7.contracts import DecisionDimension
+from marketsage_adjustment_engine_v7.contracts import (
+    ApprovedCashflow, DecisionDimension, DecisionOutcome, EvidenceReference,
+    SourceKind, SourceObservation, CorporateActionEvent, TypedEventDate, EventDateKind,
+    DecisionRecord,
+)
 from marketsage_adjustment_engine_v7.total_return import (
     TotalReturnError, build_total_return_series,
 )
-from tests.test_v7_cashflow_gate import _case
-
-
 def _approved_flow():
-    event, observation, records, evidence = _case()
+    instrument = InstrumentIdentity("فولاد", "46348559193224090", currency="IRR")
+    observation = SourceObservation(
+        "CODAL-OBS-1", SourceKind.CODAL, instrument, date(2026, 3, 10),
+        "a" * 64, "codal://letter/1003037", "1003037",
+    )
+    event = CorporateActionEvent(
+        "EV-DIV-1", instrument, "CASH_DIVIDEND", (observation.observation_id,),
+        (
+            TypedEventDate(date(2026, 3, 10), EventDateKind.EX_DATE, ("ev-ex",)),
+            TypedEventDate(date(2026, 4, 10), EventDateKind.PAYMENT_DATE, ("ev-pay",)),
+        ),
+    )
+    evidence = tuple(
+        EvidenceReference(
+            evidence_id, SourceKind.CODAL, f"codal://{evidence_id}",
+            (str(index + 1) * 64)[:64], datetime(2026, 3, 1, tzinfo=timezone.utc), "CODAL",
+        )
+        for index, evidence_id in enumerate(("ev-class", "ev-source", "ev-quality", "ev-ex", "ev-pay"))
+    )
+    records = (
+        DecisionRecord("D-CLASS", event.event_id, DecisionDimension.EVENT_CLASSIFICATION,
+                       DecisionOutcome.MANUALLY_VERIFIED, "reviewer", "classification",
+                       ("ev-class",), {"event_type": "CASH_DIVIDEND"}),
+        DecisionRecord("D-SOURCE", event.event_id, DecisionDimension.SOURCE_LINK,
+                       DecisionOutcome.MANUALLY_VERIFIED, "reviewer", "source",
+                       ("ev-source",), {"event_id": event.event_id, "observation_id": observation.observation_id}),
+        DecisionRecord("D-QUALITY", event.event_id, DecisionDimension.EVIDENCE_QUALITY,
+                       DecisionOutcome.MANUALLY_VERIFIED, "reviewer", "quality",
+                       ("ev-quality",), {"quality_status": "ACCEPTED", "quarantined": False}),
+        DecisionRecord("D-CASHFLOW", event.event_id, DecisionDimension.CASHFLOW,
+                       DecisionOutcome.MANUALLY_VERIFIED, "reviewer", "cash dividend",
+                       ("ev-class", "ev-source", "ev-quality", "ev-ex", "ev-pay"), {
+                           "flow_type": "CASH_DIVIDEND", "amount_per_share": "10",
+                           "currency": "IRR", "direction": "TO_INVESTOR",
+                           "entitlement_date": "2026-03-10", "payment_date": "2026-04-10",
+                       }),
+    )
     result = EvidenceGate().approve_cashflow(event, observation, records, evidence)
     assert result.approved
     return result
@@ -40,9 +78,9 @@ def test_total_return_reinvests_cash_dividend_on_entitlement_date_close():
     result = build_total_return_series(_adapted(), [_approved_flow()])
     assert len(result.rows) == 3
     assert result.rows[0]["total_return_index"] == 100
-    assert result.rows[1]["cash_dividend_per_share_reinvested"] == 1250
-    assert result.rows[1]["tr_daily_return"] == 12.5
-    assert result.rows[1]["total_return_index"] == 1350
+    assert result.rows[1]["cash_dividend_per_share_reinvested"] == 10
+    assert result.rows[1]["tr_daily_return"] == Decimal("0.05")
+    assert result.rows[1]["total_return_index"] == Decimal("105.00")
     assert result.rows[2]["total_return_index"] > result.rows[1]["total_return_index"]
     assert result.rows[1]["reinvestment_policy"] == "ENTITLEMENT_DATE_CLOSE"
 
@@ -51,7 +89,7 @@ def test_total_return_rejects_cash_dividend_already_applied_as_price_factor():
     adapted = _adapted()
     duplicate = AppliedFactor(
         event_id="EV-DIV-1", decision_id="D-PRICE", observation_id="PA-OBS",
-        effective_date=date(2026, 3, 10), factor=__import__("decimal").Decimal("0.9"),
+        effective_date=date(2026, 3, 10), factor=Decimal("0.9"),
         factor_kind="PRICE", instrument_hash=adapted.instrument_hash,
         evidence_ids=("e1",), evidence_hashes=("a" * 64,), policy_version="v7.1",
     )
