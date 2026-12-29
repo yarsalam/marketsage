@@ -98,6 +98,80 @@ def inspect_progress(symbols: list[dict], output_root: Path, run_id: str) -> dic
     }
 
 
+def build_evidence_index(symbols: list[dict], output_root: Path, run_id: str) -> dict:
+    from scripts.research.adjustment.acquisition.download_codal_corporate_actions import sha256_bytes
+
+    letters, files = [], []
+    for item in symbols:
+        run_dir = output_root / safe_component(item["symbol"]) / "runs" / safe_component(run_id)
+        index_path = run_dir / "letters.jsonl"
+        if not index_path.exists():
+            continue
+        for line_no, line in enumerate(index_path.read_text(encoding="utf-8").splitlines(), 1):
+            if not line.strip():
+                continue
+            letter = json.loads(line)
+            tracing = str(letter.get("TracingNo") or (letter.get("_marketSage") or {}).get("letter_serial") or f"line-{line_no}")
+            title = str(letter.get("Title") or "untitled")
+            letter_dir = run_dir / "letters" / safe_component(tracing, limit=60) / safe_component(title, fallback="untitled", limit=90)
+            metadata_path = letter_dir / "metadata.json"
+            metadata_bytes = metadata_path.read_bytes() if metadata_path.exists() else json.dumps(
+                letter, ensure_ascii=False, sort_keys=True
+            ).encode("utf-8")
+            letter_id = f"{item['ins_code']}:{tracing}"
+            letters.append({
+                "letter_id": letter_id,
+                "symbol": item["symbol"],
+                "ins_code": item["ins_code"],
+                "isin": item["isin"],
+                "company_name": item["company_name"],
+                "tracing_no": tracing,
+                "title": title,
+                "publish_date": letter.get("PublishDate") or letter.get("publishDate"),
+                "sent_date": letter.get("SentDate") or letter.get("sentDate"),
+                "query_hits": sorted((letter.get("_marketSage") or {}).get("query_hits") or []),
+                "metadata_path": str(metadata_path),
+                "metadata_sha256": sha256_bytes(metadata_bytes),
+                "legal_event_classification": "NOT_REVIEWED",
+            })
+            manifest_path = letter_dir / "download_manifest.json"
+            if not manifest_path.exists():
+                continue
+            manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+            for record in manifest.get("files", []):
+                files.append({
+                    "letter_id": letter_id,
+                    "symbol": item["symbol"],
+                    "ins_code": item["ins_code"],
+                    "tracing_no": tracing,
+                    "title": title,
+                    "path": record.get("path"),
+                    "url": record.get("url"),
+                    "kind": record.get("kind"),
+                    "status": record.get("status"),
+                    "detected_type": record.get("detected_type"),
+                    "validation_status": record.get("validation_status"),
+                    "bytes": record.get("bytes"),
+                    "sha256": record.get("sha256"),
+                })
+    letters.sort(key=lambda x: (x["ins_code"], x["tracing_no"], x["title"]))
+    files.sort(key=lambda x: (x["ins_code"], x["tracing_no"], str(x.get("path") or "")))
+    return {
+        "schema": "marketsage.pilot60.direct-codal-evidence-index.v1",
+        "letter_count": len(letters),
+        "file_record_count": len(files),
+        "downloaded_file_count": sum(x.get("status") in {"DOWNLOADED", "DOWNLOADED_CANDIDATE"} for x in files),
+        "letters": letters,
+        "files": files,
+        "limitations": [
+            "CODAL letter metadata and file validation are indexed as source evidence only.",
+            "A query category is not a legal event classification.",
+            "No capital-change factor, dividend cashflow, adjustment or production approval is inferred.",
+            "Each file requires source-specific review and reconciliation to TSETMC events.",
+        ],
+    }
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--selection", type=Path, required=True)
@@ -110,6 +184,7 @@ def main() -> int:
     parser.add_argument("--timeout", type=int, default=45)
     parser.add_argument("--symbols-csv", type=Path, required=True)
     parser.add_argument("--summary-json", type=Path, required=True)
+    parser.add_argument("--evidence-index-json", type=Path, required=True)
     args = parser.parse_args()
     if args.max_rounds < 1 or args.max_search_requests < 1 or args.timeout < 1:
         raise SystemExit("max-rounds, max-search-requests and timeout must be positive")
@@ -149,6 +224,9 @@ def main() -> int:
         if progress["complete_count"] == before and result.returncode != 0:
             break
 
+    evidence_index = build_evidence_index(symbols, args.output_root, args.run_id)
+    args.evidence_index_json.parent.mkdir(parents=True, exist_ok=True)
+    args.evidence_index_json.write_text(json.dumps(evidence_index, ensure_ascii=False, indent=2, sort_keys=True) + "\\n", encoding="utf-8")
     summary = {
         "schema": "marketsage.pilot60.direct-codal-acquisition.v1",
         "run_id": args.run_id,
@@ -158,6 +236,10 @@ def main() -> int:
         "max_rounds": args.max_rounds,
         "rounds_executed": rounds,
         **progress,
+        "evidence_index_file": str(args.evidence_index_json),
+        "letter_count": evidence_index["letter_count"],
+        "file_record_count": evidence_index["file_record_count"],
+        "downloaded_file_count": evidence_index["downloaded_file_count"],
         "legal_event_classification": "NOT_PERFORMED",
         "adjustment_factor_approval": False,
         "production_approved": False,
