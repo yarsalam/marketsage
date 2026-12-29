@@ -128,7 +128,7 @@ def test_v7_pipeline_blocks_known_unsupported_event_even_with_pa_sc_observation(
     data["decisions"][0]["payload"]["event_type"] = "RIGHTS_ISSUE"
     bundle.write_text(json.dumps(data, ensure_ascii=False), encoding="utf-8")
 
-    with pytest.raises(PipelineInputError, match="requires exactly one CODAL/ISSUER_NOTICE review observation"):
+    with pytest.raises(PipelineInputError, match="V7 rights/subscription evidence gate rejected event=evt1: MISSING_DECISION:RIGHTS_SUBSCRIPTION_MECHANICS"):
         run(SimpleNamespace(bundle=str(bundle), raw_csv=str(raw), output_dir=str(tmp_path / "out"),
                             symbol="فولاد", ins_code="46348559193224090"))
 
