@@ -207,7 +207,6 @@ def test_committed_foolad_review_bundle_loads_and_fails_closed_pending_human_rev
     assert any(reason.startswith("NOT_MANUALLY_VERIFIED:") for reason in result.reasons)
 
 
-
 def cash_dividend_bundle_data():
     evidence = [
         {"evidence_id": key, "source_kind": "CODAL", "locator": f"codal://{key}",
@@ -286,7 +285,6 @@ def test_v7_pipeline_publishes_total_return_only_from_approved_cashflows(tmp_pat
     assert (target / "approved-cashflows.json").is_file()
 
 
-
 def test_v7_pipeline_blocks_capital_increase_without_mechanics_review(tmp_path):
     bundle, raw = create_inputs(tmp_path)
     data = json.loads(bundle.read_text(encoding="utf-8"))
@@ -295,7 +293,10 @@ def test_v7_pipeline_blocks_capital_increase_without_mechanics_review(tmp_path):
         if item["dimension"] != "CAPITAL_INCREASE_MECHANICS"
     ]
     bundle.write_text(json.dumps(data, ensure_ascii=False), encoding="utf-8")
-    result = run(SimpleNamespace(bundle=str(bundle), raw_csv=str(raw),
-                                 output_dir=str(tmp_path / "blocked"),
-                                 symbol="فولاد", ins_code="46348559193224090"))
-    assert result == 2
+    with pytest.raises(
+        PipelineInputError,
+        match="V7 capital-increase mechanics gate rejected event=evt1: MISSING_DECISION:CAPITAL_INCREASE_MECHANICS",
+    ):
+        run(SimpleNamespace(bundle=str(bundle), raw_csv=str(raw),
+                            output_dir=str(tmp_path / "blocked"),
+                            symbol="فولاد", ins_code="46348559193224090"))
