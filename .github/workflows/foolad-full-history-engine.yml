@@ -49,7 +49,7 @@ jobs:
             --adjusted-a1 data/market-research/iran-equities/adjustment-evidence/_shared/official_chart_validation/foolad_official_chart_adjusted.decoded.csv \
             --price-adjust data/market-research/iran-equities/adjustment-evidence/foolad/raw/tsetmc/foolad_price_adjust_raw.json \
             --share-change data/market-research/iran-equities/adjustment-evidence/foolad/raw/tsetmc/foolad_share_change_raw.json \
-            --event-ledger data/market-research/iran-equities/adjustment-evidence/foolad/event-ledger.csv
+            --event-ledger data/market-research/iran-equities/adjustment-evidence/foolad/event-ledger.csv \\\n            --tr-event-ledger data/market-research/iran-equities/adjustment-evidence/foolad/theoretical_total_return_event_ledger.csv \\\n            --rights-valuation-ledger data/market-research/iran-equities/adjustment-evidence/foolad/rights_theoretical_valuation_ledger.csv
       - name: Upload reproducible research outputs
         uses: actions/upload-artifact@v4
         with:
