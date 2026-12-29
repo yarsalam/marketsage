@@ -66,6 +66,15 @@ class AutonomousFeedAdjustmentTests(unittest.TestCase):
                 daily = list(csv.DictReader(f))
             self.assertTrue(all(float(x["volume_adjusted"]) == 100 for x in daily))
 
+    def test_share_change_chain_discontinuity_is_not_silently_adjusted(self):
+        sc = [
+            {"dEven": 20200102, "numberOfShareOld": 100, "numberOfShareNew": 200},
+            {"dEven": 20200103, "numberOfShareOld": 250, "numberOfShareNew": 400},
+        ]
+        with tempfile.TemporaryDirectory() as tmp:
+            with self.assertRaisesRegex(ValueError, "SC share-count chain discontinuity"):
+                MODULE.build_feed_adjustment(self.rows, [], sc, Path(tmp))
+
     def test_duplicate_pa_date_fails_closed(self):
         pa = [
             {"dEven": 20200102, "pClosingNotAdjusted": 100, "pClosing": 50},
