@@ -320,6 +320,16 @@ def test_v7_pipeline_reviews_and_publishes_rights_mechanics_as_evidence_only(tmp
          "sha256": "6" * 64, "retrieved_at": "2026-01-01T00:00:00+00:00"},
         {"evidence_id": "r-deadline", "source_kind": "CODAL", "locator": "codal://rights/deadline",
          "sha256": "7" * 64, "retrieved_at": "2026-01-01T00:00:00+00:00"},
+        {"evidence_id": "r-offered", "source_kind": "CODAL", "locator": "codal://rights/offered",
+         "sha256": "9" * 64, "retrieved_at": "2026-01-01T00:00:00+00:00"},
+        {"evidence_id": "r-subscribed", "source_kind": "CODAL", "locator": "codal://rights/subscribed",
+         "sha256": "a" * 64, "retrieved_at": "2026-01-01T00:00:00+00:00"},
+        {"evidence_id": "r-allotted", "source_kind": "CODAL", "locator": "codal://rights/allotted",
+         "sha256": "b" * 64, "retrieved_at": "2026-01-01T00:00:00+00:00"},
+        {"evidence_id": "r-unallocated", "source_kind": "CODAL", "locator": "codal://rights/unallocated",
+         "sha256": "c" * 64, "retrieved_at": "2026-01-01T00:00:00+00:00"},
+        {"evidence_id": "r-registered", "source_kind": "CODAL", "locator": "codal://rights/registered",
+         "sha256": "d" * 64, "retrieved_at": "2026-01-01T00:00:00+00:00"},
     ])
     data["observations"].append({
         "observation_id": "rights-codal", "source_kind": "CODAL",
@@ -351,6 +361,17 @@ def test_v7_pipeline_reviews_and_publishes_rights_mechanics_as_evidence_only(tmp
          "payload": {"offered_rights_shares": "1000000", "entitlement_numerator": "1",
                      "entitlement_denominator": "5", "subscription_price_irr": "1000",
                      "nominal_value_irr": "1000"}},
+        {"decision_id": "r-d-allocation", "subject_id": "evt-rights",
+         "dimension": "RIGHTS_ALLOCATION_LIFECYCLE", "outcome": "MANUALLY_VERIFIED",
+         "actor": "reviewer", "rationale": "allocation stages independently evidenced",
+         "evidence_ids": ["r-offered", "r-subscribed", "r-allotted", "r-unallocated", "r-registered"],
+         "payload": {
+             "offered_rights_shares": "1000000", "offered_evidence_ids": ["r-offered"],
+             "subscribed_rights_shares": "850000", "subscribed_evidence_ids": ["r-subscribed"],
+             "allotted_shares": "820000", "allotted_evidence_ids": ["r-allotted"],
+             "unallocated_rights_shares": "180000", "unallocated_evidence_ids": ["r-unallocated"],
+             "registered_shares": "800000", "registered_evidence_ids": ["r-registered"],
+         }},
     ])
     bundle.write_text(json.dumps(data, ensure_ascii=False), encoding="utf-8")
     workspace = tmp_path / "rights-workspace"
@@ -361,6 +382,31 @@ def test_v7_pipeline_reviews_and_publishes_rights_mechanics_as_evidence_only(tmp
     rights = json.loads((workspace / "reviewed-rights-subscription-mechanics.json").read_text(encoding="utf-8"))
     assert rights[0]["offered_rights_shares"] == "1000000"
     assert rights[0]["factor_approved"] is False
+    lifecycle_path = workspace / "reviewed-rights-allocation-lifecycle.json"
+    lifecycle = json.loads(lifecycle_path.read_text(encoding="utf-8"))
+    assert manifest["reviewed_rights_allocation_lifecycle"] == 1
+    assert lifecycle[0]["offered_rights_shares"] == "1000000"
+    assert lifecycle[0]["subscribed_rights_shares"] == "850000"
+    assert lifecycle[0]["allotted_shares"] == "820000"
+    assert lifecycle[0]["unallocated_rights_shares"] == "180000"
+    assert lifecycle[0]["registered_shares"] == "800000"
+    assert lifecycle[0]["factor_approved"] is False
     target = tmp_path / "rights-published"
     assert publish(SimpleNamespace(input_dir=str(workspace), output_dir=str(target))) == 0
     assert (target / "reviewed-rights-subscription-mechanics.json").is_file()
+    assert (target / "reviewed-rights-allocation-lifecycle.json").is_file()
+
+    blocked_data = json.loads(bundle.read_text(encoding="utf-8"))
+    blocked_data["decisions"] = [
+        item for item in blocked_data["decisions"]
+        if item["dimension"] != "RIGHTS_ALLOCATION_LIFECYCLE"
+    ]
+    blocked_bundle = tmp_path / "rights-without-allocation-review.json"
+    blocked_bundle.write_text(json.dumps(blocked_data, ensure_ascii=False), encoding="utf-8")
+    with pytest.raises(
+        PipelineInputError,
+        match="V7 rights allocation lifecycle gate rejected event=evt-rights: MISSING_DECISION:RIGHTS_ALLOCATION_LIFECYCLE",
+    ):
+        run(SimpleNamespace(bundle=str(blocked_bundle), raw_csv=str(raw),
+                            output_dir=str(tmp_path / "rights-blocked"),
+                            symbol="فولاد", ins_code="46348559193224090"))
