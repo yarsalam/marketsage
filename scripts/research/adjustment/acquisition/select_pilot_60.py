@@ -131,6 +131,8 @@ def load_snapshot(path: Path, expected_as_of_date: str) -> tuple[list[dict], str
         raise SelectionError("duplicate ISIN")
     if len({r["slug"] for r in rows}) != len(rows):
         raise SelectionError("duplicate slug")
+    if len({r["symbol"] for r in rows}) != len(rows):
+        raise SelectionError("duplicate symbol")
     return rows, next(iter(snapshots)).isoformat(), digest
 
 
