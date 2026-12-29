@@ -249,9 +249,35 @@ def codal_letter_summary(codal_root: Path, symbol: str = SYMBOL) -> dict[str, An
         return {"status": "NOT_FOUND", "letters": 0, "manifest": None}
     try:
         data = json.loads(latest.read_text(encoding="utf-8"))
+        run_dir = latest.parent
+        failed_files = 0
+        candidate_files = 0
+        no_attachment_links = 0
+        file_status_counts: dict[str, int] = {}
+        for file_manifest in (run_dir / "letters").rglob("download_manifest.json"):
+            try:
+                payload = json.loads(file_manifest.read_text(encoding="utf-8"))
+                for item in payload.get("files", []):
+                    status = str(item.get("status", "UNKNOWN"))
+                    file_status_counts[status] = file_status_counts.get(status, 0) + 1
+                    if status in {"REJECTED_OR_FAILED", "FAILED", "TRANSFER_ERROR"}:
+                        failed_files += 1
+                    elif status == "DOWNLOADED_CANDIDATE":
+                        candidate_files += 1
+                    elif status == "NO_FILE_LINKS_FOUND":
+                        no_attachment_links += 1
+            except Exception:
+                failed_files += 1
+        errors_path = run_dir / "errors.jsonl"
+        error_records = 0
+        if errors_path.is_file():
+            error_records = sum(1 for line in errors_path.read_text(encoding="utf-8").splitlines() if line.strip())
         return {"status": data.get("status", "UNKNOWN"),
                 "letters": data.get("discovered_unique_letters", 0),
                 "downloaded_letters": data.get("letters_downloaded_this_invocation", 0),
+                "failed_files": failed_files, "candidate_files": candidate_files,
+                "no_attachment_links": no_attachment_links, "error_records": error_records,
+                "file_status_counts": file_status_counts,
                 "manifest": str(latest), "stopped_reason": data.get("stopped_reason", "")}
     except Exception as exc:
         return {"status": "MANIFEST_UNREADABLE", "error": str(exc), "manifest": str(latest)}
