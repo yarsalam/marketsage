@@ -33,4 +33,5 @@ def test_derive_refuses_missing_identity_verification():
     }
     with pytest.raises(CaptureError, match="identity response lacks"):
         derive_row(candidate, {"A0": [{"date": date(2026, 12, 27), "volume": 1, "close": 10}],
-                               "A1": [{"date": date(2026, 12, 27)}]}, date(2026, 12, 27))
+                               "A1": [{"date": date(2026, 12, 27)}], "DAILY": [], "PA": [], "SC": [],
+                               "IDENTITY": {}, "INFO": {}}, date(2026, 12, 27))
