@@ -64,3 +64,22 @@ legal validity, calculate paid/free entitlement ratios, approve PA/SC factors,
 or determine an adjustment factor. Integration as a mandatory prerequisite to
 the V7 factor pipeline is a separate follow-up; until then, existing factor
 approvals must not be interpreted as a complete funding-mechanics review.
+
+
+### Mandatory V7 pipeline integration
+
+For every `CAPITAL_INCREASE` event, the V7 pipeline now requires exactly one
+linked CODAL or issuer-notice observation and a successful
+`CAPITAL_INCREASE_MECHANICS` evidence review before accepting any PA/SC factor
+for that event. The event's source-link decision must cover each linked
+observation (using `observation_ids` when more than one source observation is
+linked). The reviewed composition is emitted as
+`reviewed-capital-increase-mechanics.json`, hashed in the pipeline manifest,
+and included in research publication integrity checks. Missing, ambiguous or
+unverified mechanics block the event and therefore block partial adjustment.
+
+This is still not a legal opinion or a factor formula. It does not yet
+distinguish the full economic mechanics of paid rights, subscription price,
+rights trading, free shares, mixed allotments, or event-specific entitlement
+dates. Those require additional typed contracts and independently reviewed
+evidence before any such factor path can be enabled.
