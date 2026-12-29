@@ -99,7 +99,7 @@ def test_v7_pipeline_blocks_codal_only_unsupported_event_instead_of_silently_ski
     })
     bundle.write_text(json.dumps(data, ensure_ascii=False), encoding="utf-8")
 
-    with pytest.raises(PipelineInputError, match="no linked PA/SC factor observation"):
+    with pytest.raises(PipelineInputError, match="UNSUPPORTED_CORPORATE_ACTION_TYPE:RIGHTS_ISSUE"):
         run(SimpleNamespace(bundle=str(bundle), raw_csv=str(raw), output_dir=str(tmp_path / "out"),
                             symbol="فولاد", ins_code="46348559193224090"))
 
