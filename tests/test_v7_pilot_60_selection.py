@@ -105,3 +105,23 @@ def test_complexity_cohort_requires_actual_corporate_actions(tmp_path):
     snapshot, as_of, digest = load_snapshot(path, "2026-12-27")
     with pytest.raises(SelectionError, match="CORPORATE_ACTION_COMPLEXITY"):
         select_pilot(snapshot, as_of, digest)
+
+
+def test_missing_optional_metrics_are_retained_for_data_quality_cohort(tmp_path):
+    path = tmp_path / "partial.csv"
+    rows = [_row(i) for i in range(1, 101)]
+    rows[-1].update({
+        "avg_daily_turnover_20d": "",
+        "market_cap": "",
+        "corporate_action_count": "",
+        "data_gap_days": "",
+        "unresolved_event_count": "",
+        "corporate_action_types": "PA",
+        "source_coverage": "A0|DAILY",
+    })
+    _write(path, rows)
+    snapshot, as_of, digest = load_snapshot(path, "2026-12-27")
+    result = select_pilot(snapshot, as_of, digest)
+    assert result["selected_count"] == 60
+    challenge = [x for x in result["selected_symbols"] if x["cohort"] == "DATA_QUALITY_CHALLENGE"]
+    assert any(x["ins_code"] == rows[-1]["ins_code"] for x in challenge)
