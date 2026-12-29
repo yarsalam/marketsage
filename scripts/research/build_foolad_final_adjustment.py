@@ -153,6 +153,197 @@ def pct_stats(values: list[float]) -> dict:
     return {"count":len(v),"median":q(.5),"p95":q(.95),"max":v[-1]}
 
 
+
+def read_csv_dicts(path: Path) -> list[dict]:
+    with path.open(encoding='utf-8-sig', newline='') as f:
+        return list(csv.DictReader(f))
+
+
+def _num(row: dict, key: str, default: float = 0.0) -> float:
+    value=row.get(key, '')
+    return default if value is None or str(value).strip()=='' else float(value)
+
+
+def build_theoretical_total_return_portfolio(raw_rows: list[dict], tr_events: list[dict],
+                                             rights_valuation_rows: list[dict]):
+    """Replay the self-financing ex-date TR model from its explicit event ledger.
+
+    Cash dividends and theoretical rights-sale proceeds are reinvested at the
+    first chart-session close after every event mapped to that session has been
+    processed. Reserved DPS remains a restricted asset until it funds rights.
+    This is a theoretical scenario, not an actual holder-level realized return.
+    """
+    dates=[r['date'] for r in raw_rows]
+    if not raw_rows:
+        raise ValueError('Cannot build Total Return from an empty A0 snapshot')
+    events_by_idx={}
+    for event in tr_events:
+        effective=str(event['effective_chart_session']).replace('-','')
+        idx=bisect_right(dates, effective)-1
+        if idx<0 or dates[idx]!=effective:
+            # Event sessions are required to be actual chart sessions. Never
+            # silently move an event to a synthetic or unrelated trading row.
+            raise ValueError(f"TR event {event['event_id']} effective session {effective} is absent from A0")
+        events_by_idx.setdefault(idx,[]).append(event)
+
+    # Event ordering within one effective session follows the original event
+    # chronology. Cash/rights proceeds are deliberately reinvested only after
+    # all same-session actions, preventing shares bought at that close from
+    # receiving another same-session entitlement.
+    for idx, group in events_by_idx.items():
+        group.sort(key=lambda e:(str(e['event_date']), 0 if e['event_type']=='dividend' else 1))
+
+    rights_by_id={r['event_id']:r for r in rights_valuation_rows}
+    shares=1.0
+    restricted=0.0
+    start_close=float(raw_rows[0]['close'])
+    if start_close<=0: raise ValueError('Initial raw close must be positive')
+    start_nav=start_close
+    daily=[]
+    audit=[]
+    applied_count=0
+
+    for idx, day in enumerate(raw_rows):
+        close=float(day['close'])
+        if close<=0: raise ValueError(f"Non-positive raw close on {day['date']}")
+        group=events_by_idx.get(idx,[])
+        pending_cash=0.0
+        applied=[]
+        for event in group:
+            event_id=event['event_id']
+            event_type=event['event_type']
+            pre_shares=shares
+            pre_restricted=restricted
+            declared_pre_shares=_num(event,'pre_event_shares')
+            declared_pre_restricted=_num(event,'pre_restricted_asset_irr')
+            pre_shares_ok=abs(pre_shares-declared_pre_shares)<=1e-8
+            pre_restricted_ok=abs(pre_restricted-declared_pre_restricted)<=1e-6
+            if not pre_shares_ok or not pre_restricted_ok:
+                raise ValueError(
+                    f"TR state mismatch at {event_id}: shares {pre_shares} vs {declared_pre_shares}; "
+                    f"restricted {pre_restricted} vs {declared_pre_restricted}"
+                )
+
+            if event_type=='dividend':
+                cash_dps=_num(event,'cash_dps_irr_per_share')
+                declared_dps=_num(event,'declared_dps_irr_per_share')
+                reserved_dps=_num(event,'reserved_dps_irr_per_share')
+                cash_received=pre_shares*cash_dps
+                reserve_added=pre_shares*reserved_dps
+                reinvest_price=_num(event,'cash_reinvestment_price_irr')
+                if abs(reinvest_price-close)>1e-8:
+                    raise ValueError(f"Dividend reinvestment price differs from effective-session close: {event_id}")
+                bought=cash_received/reinvest_price if reinvest_price>0 else 0.0
+                if abs(cash_received-_num(event,'cash_dividend_received_irr'))>1e-6:
+                    raise ValueError(f"Cash dividend amount mismatch at {event_id}")
+                if abs(reserve_added-_num(event,'restricted_asset_added_irr'))>1e-6:
+                    raise ValueError(f"Restricted DPS credit mismatch at {event_id}")
+                if abs(bought-_num(event,'shares_bought_from_cash_dividend'))>1e-8:
+                    raise ValueError(f"Cash-dividend reinvestment shares mismatch at {event_id}")
+                pending_cash += cash_received
+                restricted += reserve_added
+                event_math_ok=True
+                rights_check='NOT_APPLICABLE'
+            elif event_type in ('mixed_paid_free_capital_increase','free_capital_increase'):
+                paid_ratio=_num(event,'rights_paid_ratio_per_old_share')
+                free_ratio=_num(event,'rights_free_ratio_per_old_share')
+                exercised_ratio=_num(event,'rights_exercised_ratio_per_old_share')
+                sold_ratio=_num(event,'rights_sold_ratio_per_old_share')
+                shares_after=_num(event,'shares_after_event')
+                reserve_used=_num(event,'restricted_asset_used_irr')
+                if reserve_used>restricted+1e-6:
+                    raise ValueError(f"Rights event overdraws restricted DPS asset: {event_id}")
+                if event_type=='mixed_paid_free_capital_increase':
+                    if event_id not in rights_by_id:
+                        raise ValueError(f"Missing theoretical rights valuation record: {event_id}")
+                    rv=rights_by_id[event_id]
+                    if abs(paid_ratio-_num(rv,'paid_rights_per_old_share'))>1e-9:
+                        raise ValueError(f"Paid-right ratio mismatch: {event_id}")
+                    if abs(free_ratio-_num(rv,'free_shares_per_old_share'))>1e-9:
+                        raise ValueError(f"Free-share ratio mismatch: {event_id}")
+                    subscription=_num(event,'subscription_price_irr')
+                    pex=_num(event,'theoretical_ex_right_price_irr')
+                    intrinsic=_num(event,'rights_intrinsic_value_per_right_irr')
+                    expected_pex=_num(rv,'theoretical_ex_right_price_irr')
+                    expected_intrinsic=max(pex-subscription,0.0)
+                    if abs(pex-expected_pex)>1e-6 or abs(intrinsic-expected_intrinsic)>1e-6:
+                        raise ValueError(f"Theoretical rights valuation mismatch: {event_id}")
+                    if abs((exercised_ratio+sold_ratio)-paid_ratio)>1e-8:
+                        raise ValueError(f"Exercised plus sold rights do not equal paid-right ratio: {event_id}")
+                    expected_after=pre_shares*(1.0+free_ratio+exercised_ratio)
+                    if abs(expected_after-shares_after)>1e-6:
+                        raise ValueError(f"Capital event share transition mismatch: {event_id}")
+                    sale_cash=pre_shares*sold_ratio*intrinsic
+                    if abs(sale_cash-_num(event,'rights_sale_proceeds_irr'))>1e-6:
+                        raise ValueError(f"Theoretical rights-sale proceeds mismatch: {event_id}")
+                    rights_reinvest_price=_num(event,'rights_reinvestment_price_irr')
+                    if abs(rights_reinvest_price-close)>1e-8:
+                        raise ValueError(f"Rights reinvestment price differs from effective-session close: {event_id}")
+                    rights_bought=sale_cash/rights_reinvest_price if rights_reinvest_price>0 else 0.0
+                    if abs(rights_bought-_num(event,'shares_bought_from_rights_sale'))>1e-8:
+                        raise ValueError(f"Rights-sale reinvestment shares mismatch: {event_id}")
+                    pending_cash += sale_cash
+                    rights_check='THEORETICAL_INTRINSIC_VALUE_RECONCILED'
+                    event_math_ok=True
+                else:
+                    if abs(paid_ratio)>1e-10 or abs(exercised_ratio)>1e-10 or abs(sold_ratio)>1e-10:
+                        raise ValueError(f"Free capital event unexpectedly has paid rights: {event_id}")
+                    expected_after=pre_shares*(1.0+free_ratio)
+                    if abs(expected_after-shares_after)>1e-6:
+                        raise ValueError(f"Free capital share transition mismatch: {event_id}")
+                    rights_check='FREE_SHARE_RATIO_RECONCILED'
+                    event_math_ok=True
+                shares=shares_after
+                restricted-=reserve_used
+            else:
+                raise ValueError(f"Unsupported TR event type {event_type!r} at {event_id}")
+
+            if abs(shares-_num(event,'shares_after_event'))>1e-6:
+                raise ValueError(f"Event post-share state mismatch at {event_id}")
+            if abs(restricted-_num(event,'restricted_asset_after_event_irr'))>1e-6:
+                raise ValueError(f"Event restricted-asset state mismatch at {event_id}")
+            applied.append(event_id)
+            applied_count+=1
+            audit.append({
+                'event_id':event_id,'event_type':event_type,
+                'event_date':event['event_date'],'effective_chart_session':event['effective_chart_session'],
+                'pre_event_shares':fmt(pre_shares,12),'pre_restricted_asset_irr':fmt(pre_restricted,8),
+                'post_action_pre_reinvestment_shares':fmt(shares,12),
+                'pending_reinvestment_cash_irr':fmt(pending_cash,8),
+                'post_event_restricted_asset_irr':fmt(restricted,8),
+                'pre_state_matches_event_ledger':str(pre_shares_ok and pre_restricted_ok).lower(),
+                'event_math_matches':str(event_math_ok).lower(),
+                'rights_valuation_check':rights_check,
+                'event_state_matches_ledger':'true',
+                'actual_payment_dates_used':'false',
+                'investor_realized_return':'false',
+            })
+
+        # Reinvest cash dividends and theoretical rights-sale proceeds after all
+        # events for this session have been applied.
+        bought_from_pending=pending_cash/close
+        shares+=bought_from_pending
+        nav=shares*close+restricted
+        daily.append({
+            'date':iso(day['date']),'raw_close_irr':fmt(close,6),
+            'portfolio_shares':fmt(shares,12),
+            'restricted_rights_funding_asset_irr':fmt(restricted,8),
+            'equity_market_value_irr':fmt(shares*close,8),
+            'portfolio_nav_irr':fmt(nav,8),
+            'theoretical_total_return_index_base_100':fmt(100.0*nav/start_nav,12),
+            'event_ids_applied':'|'.join(applied),
+            'model':'THEORETICAL_SELF_FINANCING_EX_DATE_TR_WITH_RESTRICTED_RESERVE_AND_RIGHTS_VALUATION',
+            'actual_payment_dates_used':'false','investor_realized_return':'false',
+        })
+
+    if applied_count!=len(tr_events):
+        raise ValueError(f"TR event replay count mismatch: applied {applied_count}, input {len(tr_events)}")
+    if len(daily)!=len(raw_rows) or len({r['date'] for r in daily})!=len(daily):
+        raise ValueError('TR daily output lost or duplicated A0 sessions')
+    if any(float(r['portfolio_nav_irr'])<=0 for r in daily):
+        raise ValueError('Non-positive theoretical portfolio NAV')
+    return daily,audit
+
 def main():
     ap=argparse.ArgumentParser()
     ap.add_argument('--symbol-dir',type=Path,required=True)
@@ -166,6 +357,8 @@ def main():
     ap.add_argument('--price-adjust',type=Path,default=None)
     ap.add_argument('--share-change',type=Path,default=None)
     ap.add_argument('--event-ledger',type=Path,default=None)
+    ap.add_argument('--tr-event-ledger',type=Path,default=None)
+    ap.add_argument('--rights-valuation-ledger',type=Path,default=None)
     a=ap.parse_args()
     sd=a.symbol_dir.resolve(); out=(a.output_dir or (sd/'derived'/'final_v1')).resolve()
     rawdir=sd/'raw'/'tsetmc'
@@ -175,6 +368,8 @@ def main():
         'price_adjust':(a.price_adjust or rawdir/'foolad_price_adjust_raw.json').resolve(),
         'share_change':(a.share_change or rawdir/'foolad_share_change_raw.json').resolve(),
         'event_ledger':(a.event_ledger or sd/'event-ledger.csv').resolve(),
+        'tr_event_ledger':(a.tr_event_ledger or sd/'theoretical_total_return_event_ledger.csv').resolve(),
+        'rights_valuation_ledger':(a.rights_valuation_ledger or sd/'rights_theoretical_valuation_ledger.csv').resolve(),
     }
     for k,p in required.items():
         if not p.is_file(): raise FileNotFoundError(f"Missing {k}: {p}")
@@ -189,9 +384,12 @@ def main():
 
     pa_rows=read_json(required['price_adjust'])['priceAdjust']
     sc_rows=read_json(required['share_change'])['instrumentShareChange']
-    ledger=[]
-    with required['event_ledger'].open(encoding='utf-8-sig',newline='') as f:
-        ledger=list(csv.DictReader(f))
+    ledger=read_csv_dicts(required['event_ledger'])
+    tr_events=read_csv_dicts(required['tr_event_ledger'])
+    rights_valuation_rows=read_csv_dicts(required['rights_valuation_ledger'])
+    if len(tr_events)!=30 or len(rights_valuation_rows)!=12:
+        raise ValueError(f"Unexpected theoretical TR inputs: events={len(tr_events)}, rights valuations={len(rights_valuation_rows)}")
+    tr_portfolio_rows,tr_event_audit_rows=build_theoretical_total_return_portfolio(raw,tr_events,rights_valuation_rows)
     ledger_by={r['event_date_gregorian'].replace('-',''):r for r in ledger}
     pa_by={str(int(r['dEven'])):r for r in pa_rows}
     sc_by={str(int(r['dEven'])):r for r in sc_rows}
@@ -542,6 +740,8 @@ def main():
     csv_write(out/'corporate_action_factor_ledger.csv',factor_rows,list(factor_rows[0].keys()))
     csv_write(out/'dividend_reconciliation_ledger.csv',dividend_rows,list(dividend_rows[0].keys()))
     csv_write(out/'a1_price_validation_daily.csv',validation,list(validation[0].keys()))
+    csv_write(out/'theoretical_total_return_portfolio_v2.csv',tr_portfolio_rows,list(tr_portfolio_rows[0].keys()))
+    csv_write(out/'theoretical_total_return_event_audit.csv',tr_event_audit_rows,list(tr_event_audit_rows[0].keys()))
 
     # Gross declared-DPS sensitivity has a constant-scale relationship to the
     # all-action adjusted close because declared DPS equals the TSETMC PA delta.
@@ -575,9 +775,10 @@ def main():
             'adjusted_ohlcv':'Raw A0 OHLC multiplied backward by every event price factor. PA factor is used for same-date PA+SC overlaps exactly once. SC-only capital events use old_shares/new_shares. Events affect rows strictly before dEven.',
             'volume':'Raw qTotTran5J multiplied by latest_known_shares/shares_outstanding_at_date. Each ShareChange event is counted once, independent of PA overlap. A0 raw rows only; no synthetic zero-volume placeholders.',
             'price_only_adjusted_close':'Only capital-increase price factors are applied; dividend events are excluded.',
-            'total_return':'Two sensitivities only: (1) declared-DPS gross reinvestment, (2) cash-only DPS reinvestment after 347 IRR reserved in FY1392 and 400 IRR reserved in FY1393. Neither models complete paid-rights entitlement/sale/subscription, actual payment dates or investor-specific cash timing; not accepted as final TR.',
+            'total_return':'Three separate research series: gross declared-DPS sensitivity, cash-only DPS sensitivity, and a theoretical self-financing ex-date portfolio that tracks restricted dividend reserves, exercises funded rights, sells unfunded rights at theoretical intrinsic value, reinvests proceeds at the effective-session close, and applies free-share actions. Actual payment dates and holder-specific realized cashflows remain outside this theoretical model.',
             'reverse_events':'Engine logic accepts factors above or below 1; current 23 PA records contain no reverse factor. ShareChange ratios are not filtered by direction.',
         },
+        'theoretical_total_return':{'model':'THEORETICAL_SELF_FINANCING_EX_DATE_TR_WITH_RESTRICTED_RESERVE_AND_RIGHTS_VALUATION','daily_rows':len(tr_portfolio_rows),'event_rows':len(tr_event_audit_rows),'ending_index_base_100':tr_portfolio_rows[-1]['theoretical_total_return_index_base_100'],'ending_portfolio_shares':tr_portfolio_rows[-1]['portfolio_shares'],'ending_restricted_asset_irr':tr_portfolio_rows[-1]['restricted_rights_funding_asset_irr'],'actual_payment_dates_used':False,'investor_realized_return':False},
         'validation':{
             'a0_a1_exact_date_set_match':True,'all_dps_reconcile_exactly_to_tsetmc_price_difference':all_dps_exact,
             'a1_price_fields':field_stats,'raw_volume_exact_match_count_vs_a1':volume_matches,'raw_ohlc_quality_exception_rows':len(qc_rows),'calendar_gaps_over_30_days':gaps,
@@ -599,12 +800,12 @@ def main():
     report=[]
     report += ['# Foolad — Full-history adjustment build report','',f"Generated UTC: {manifest['generated_at_utc']}",f"Snapshot: {iso(common[0])} through {iso(common[-1])} ({len(common):,} trading rows)",'',
       '## Deliverables','- `adjusted_ohlcv_full_history.csv`: all-action adjusted OHLC and share-basis adjusted volume.','- `price_only_adjusted_close.csv`: capital-action adjusted close, excluding cash dividends.','- `total_return_index_declared_dps_sensitivity.csv`: gross sensitivity treating all declared DPS as cash reinvested.'
-      ,'- `total_return_index_cash_dps_sensitivity.csv`: cash-only DPS sensitivity after reserved allocations; it does not include complete rights valuation.'
+      ,'- `total_return_index_cash_dps_sensitivity.csv`: cash-only DPS sensitivity after reserved allocations.','- `theoretical_total_return_portfolio_v2.csv`: self-financing ex-date portfolio with restricted reserve and theoretical rights valuation.','- `theoretical_total_return_event_audit.csv`: event-by-event replay checks for the theoretical portfolio.'
       ,'- `capital_rights_entitlement_ledger.csv`: paid/free issue components and linked dividend reservations.','- `corporate_action_factor_ledger.csv`: per-event price/share factors and treatment.','- `dividend_reconciliation_ledger.csv`: all 18 DPS values reconciled to TSETMC reference-price differences.','- `a1_price_validation_daily.csv`: daily computed-vs-A1 price checks.','- `a1_validation_period_summary.csv` and `a1_validation_close_price_bands.csv`: validation cohorts.','- `raw_ohlc_quality_exceptions.csv`: raw OHLCV anomalies preserved without automatic repair.','',
       '## Methodology and event rules','- 23 PriceAdjust records and 12 ShareChange records collapse into 30 unique event dates.','- On the five same-date PA+SC overlaps, the PA factor is used once for prices; the SC ratio is separately used once for volume/share-basis conversion. The PA and SC factors are never multiplied together for price.','- For the seven SC-only capital events, historical price factor is old shares / new shares, based on the funding/source descriptions supplied in the conversation. This remains provisional pending archived primary PDFs.','- All five OHLC price fields are adjusted backward by future event factors; the event factor applies only to chart dates strictly before dEven.','- Raw A0 field order is cross-checked against candidate rows: high, low, open, last, volume, close. Volume is adjusted to the latest known 1.935T-share basis using latest shares / shares outstanding on each date. Raw volume is preserved beside adjusted volume.','- The adjusted OHLC series includes dividends and capital actions to preserve TSETMC-style action-adjusted prices. The separate price-only series excludes dividend factors.',
       '- Raw OHLC quality flags are carried into `adjusted_ohlcv_full_history.csv`; the 285 flagged observations are preserved, not silently changed.',
       '- The two Total Return files are explicitly sensitivities, not an accepted investor Total Return index. FY1392 declared DPS 660 is split into 313 cash + 347 reserved; FY1393 DPS 450 is split into 50 cash + 400 reserved. The full-DPS sensitivity can overstate cash reinvestment if these allocations are treated as cash.',
-      '- The capital-rights ledger records paid/free components for all 12 capital increases. For four mixed issues, paid-rights ratios are computed from the supplied CODAL text; 1,000 IRR subscription price is an assumption. Rights value / actual exercise or sale is not yet modeled as a verified investor cash flow.','',
+      '- The theoretical Total Return portfolio uses the 30-row event ledger: cash DPS is reinvested at the effective-session close, reserved DPS is held as a restricted asset, funded paid rights are exercised, remaining paid rights are sold at theoretical intrinsic value and reinvested, and free capital increases adjust share count. It is not an actual holder-level realized-return record.','',
       '## Validation against official A1','']
     for field,s in field_stats.items():
         aa=s['absolute_error_irr']; rr=s['relative_error_percent']
@@ -612,10 +813,10 @@ def main():
     report += [f"- Raw volume exact-match rows vs A1: {volume_matches:,}/{len(common):,}.",f"- Raw OHLC quality exception rows preserved: {len(qc_rows):,}.",f"- Calendar gaps over 30 days: {gaps}. No synthetic observations were inserted.",f"- All 18 DPS values match the TSETMC `pClosingNotAdjusted - pClosing` difference exactly: **{all_dps_exact}**.",f"- Gross declared-DPS sensitivity / all-action adjusted close ratio spread: {ratio_spread:.10f}% (constant ratio is expected because all declared DPS values match TSETMC PA deltas).",f"- Cash-only DPS sensitivity / all-action adjusted close ratio spread: {cash_ratio_spread:.6f}%; this series intentionally differs because 747 IRR/share is reserved rather than paid as cash in the two notices.",'',
       '## Release decision','**PROVISIONAL — not approved for scoring or investment outputs.** The calculated series are complete over the available A0/A1 snapshot, but evidentiary and methodological blockers remain:',
       '1. The archive contains no original signed CODAL PDFs or attachments. Some source descriptions and all DPS amounts are available from the conversation text, but their source files are not hash-anchored in this build.',
-      '2. Neither Total Return file is a final investor index. The declared-DPS sensitivity treats reserved amounts as cash; the cash-only sensitivity omits full rights valuation. Actual payment dates, reinvestment timing, rights sales/subscriptions, record dates and investor-specific allocation are not modeled.',
+      '2. The self-financing ex-date Total Return model now includes reserved-DPS funding and theoretical intrinsic-value rights sales, but actual payment dates, holder-specific rights choices, realized sale prices and bank receipts are not modeled. The two DPS-only files remain sensitivities, not substitutes for the full theoretical portfolio.',
       '3. Volume adjustment is derived using share-count changes, not externally validated by A1.',
       '4. The 15.8B share count is used as the earliest known anchor from the first ShareChange record and held back to 2007; earlier history needs independent confirmation.',
-      '5. Paid/free capital composition and dividend-reserve links need primary CODAL PDFs, rights record dates, subscription outcomes and rights pricing archived before final Total Return acceptance.',
+      '5. Theoretical rights valuation uses the 1,000 IRR subscription-price assumption and intrinsic-value sale/reinvestment. Actual holder-specific exercise/sale and payment records are still required for realized investor Total Return.',
       '', '## Do not do','- Do not promote these files to the production `derived/` outputs yet.','- Do not enable scoring based on either Total Return sensitivity CSV until the release blockers are closed.','- Do not multiply PA and SC price factors on same-date overlaps.','', 'See `manifest.json` for hashes, counts, assumptions and validation metrics.']
     (out/'audit_report.md').write_text('\n'.join(report)+'\n',encoding='utf-8')
 
