@@ -1,1 +1,1 @@
-date,event_id,event_type,cash_delta_irr,shares_delta,receivable_delta_irr,rights_asset_delta_irr,external_flow_irr,flow_timing,source_ref,source_sha256,verification_status,notes
+date,sequence,event_id,event_type,cash_delta_irr,shares_delta,receivable_delta_irr,rights_asset_delta_irr,external_flow_irr,flow_timing,source_ref,source_sha256,verification_status,notes
