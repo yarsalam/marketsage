@@ -487,7 +487,14 @@ def main() -> int:
         SYMBOL_DIR / "theoretical_total_return_event_ledger.csv",
         SYMBOL_DIR / "rights_theoretical_valuation_ledger.csv",
     ]
-    if all(p.is_file() for p in strict_inputs) and a0_path.is_file() and a1_path.is_file() and pa_path.is_file() and sc_path.is_file():
+    if args.symbol != SYMBOL or args.ins_code != INS_CODE:
+        report["adjustment"]["strict_builder"] = {"status": "NOT_IMPLEMENTED_FOR_NON_FOOLAD_SYMBOL"}
+        report["gaps"].append({
+            "source": "DOCUMENT_BACKED_ENGINE",
+            "gap": "STRICT_BUILDER_CURRENTLY_FOOLAD_ONLY",
+            "detail": "The generic feed-based adjustment can run for another symbol, but the reviewed event/DPS/rights ledger is currently Foolad-specific.",
+        })
+    elif all(p.is_file() for p in strict_inputs) and a0_path.is_file() and a1_path.is_file() and pa_path.is_file() and sc_path.is_file():
         strict_dir = run_dir / "strict_document_backed"
         command = [sys.executable, str(ROOT / "scripts/research/build_foolad_final_adjustment.py"),
                    "--symbol-dir", str(SYMBOL_DIR), "--output-dir", str(strict_dir),
