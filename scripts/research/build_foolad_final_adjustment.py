@@ -17,7 +17,7 @@ from datetime import datetime, timezone
 from decimal import Decimal, getcontext
 
 getcontext().prec = 34
-ENGINE_VERSION = "2.0.0"
+ENGINE_VERSION = "3.0.0"
 SYMBOL = "فولاد"
 INS_CODE = "46348559193224090"
 
@@ -273,6 +273,9 @@ def build_theoretical_total_return_portfolio(raw_rows: list[dict], tr_events: li
                     expected_after=pre_shares*(1.0+free_ratio+exercised_ratio)
                     if abs(expected_after-shares_after)>1e-6:
                         raise ValueError(f"Capital event share transition mismatch: {event_id}")
+                    expected_reserve_used=pre_shares*exercised_ratio*subscription
+                    if abs(expected_reserve_used-reserve_used)>1e-6:
+                        raise ValueError(f"Restricted-DPS funding amount mismatch: {event_id}")
                     sale_cash=pre_shares*sold_ratio*intrinsic
                     if abs(sale_cash-_num(event,'rights_sale_proceeds_irr'))>1e-6:
                         raise ValueError(f"Theoretical rights-sale proceeds mismatch: {event_id}")
@@ -544,9 +547,9 @@ def main():
             'low_adjusted_irr':fmt(adj['low'],10),'last_adjusted_irr':fmt(adj['last'],10),
             'close_adjusted_irr':fmt(adj['close'],10),
             'volume_raw_shares':fmt(row['volume'],4),'shares_outstanding_at_date':fmt(shares,0),
-            'volume_adjustment_factor_to_2026_11_18_share_basis':fmt(vol_factor,12),
+            'volume_adjustment_factor_to_latest_share_basis':fmt(vol_factor,12),
             'volume_adjusted_current_share_basis':fmt(row['volume']*vol_factor,4),
-            'volume_unit':'shares_equivalent_on_2026-11-18_share_basis',
+            'volume_unit':'shares_equivalent_on_latest_known_share_basis',
             'raw_ohlc_quality_status':quality_status,
         })
         price_only.append({
@@ -788,10 +791,10 @@ def main():
         'release_status':'PROVISIONAL_NOT_ACCEPTED_FOR_SCORING',
         'blockers':[
             'Original signed CODAL PDFs and their attachments are not included in this archive; event dates/feeds are available, while several funding descriptions and DPS evidence tiers rely on supplied text.',
-            'Total Return is not final: declared vs cash-only DPS scenarios are supplied, but reserved dividends, rights entitlement, rights sale/subscription, record dates and actual payment timing are not fully modeled.',
+            'Actual investor Total Return remains unverified: the theoretical self-financing model is complete, but actual dividend payment dates, holder-level rights exercise/sale choices, realized sale proceeds and bank receipts are not modeled.',
             'Volume is converted to the latest known share basis using SC ratios; it is a derived comparability series and is not validated by TSETMC A1 because A1 volume remains raw.',
             'The pre-first-ShareChange share count (15.8B) is used as the anchor back to 2007-03-11; earlier capital history is not independently covered by the 12-record SC feed.',
-            'Rights valuation for the four mixed paid/free issues is not incorporated into a final investor Total Return model; the 1,000 IRR subscription price and supplied paid/free components need primary-document verification.',
+            'Theoretical rights valuation for the four mixed paid/free issues is incorporated using the 1,000 IRR subscription-price assumption; actual holder-specific rights outcomes and realized prices remain unmodeled.',
         ],
         'input_hashes':inputs,'build_script_sha256':sha256(Path(__file__).resolve()),'uploaded_archive_sha256':archive_hash,'output_hashes':output_hashes,
     }
@@ -813,7 +816,7 @@ def main():
     report += [f"- Raw volume exact-match rows vs A1: {volume_matches:,}/{len(common):,}.",f"- Raw OHLC quality exception rows preserved: {len(qc_rows):,}.",f"- Calendar gaps over 30 days: {gaps}. No synthetic observations were inserted.",f"- All 18 DPS values match the TSETMC `pClosingNotAdjusted - pClosing` difference exactly: **{all_dps_exact}**.",f"- Gross declared-DPS sensitivity / all-action adjusted close ratio spread: {ratio_spread:.10f}% (constant ratio is expected because all declared DPS values match TSETMC PA deltas).",f"- Cash-only DPS sensitivity / all-action adjusted close ratio spread: {cash_ratio_spread:.6f}%; this series intentionally differs because 747 IRR/share is reserved rather than paid as cash in the two notices.",'',
       '## Release decision','**PROVISIONAL — not approved for scoring or investment outputs.** The calculated series are complete over the available A0/A1 snapshot, but evidentiary and methodological blockers remain:',
       '1. The archive contains no original signed CODAL PDFs or attachments. Some source descriptions and all DPS amounts are available from the conversation text, but their source files are not hash-anchored in this build.',
-      '2. The self-financing ex-date Total Return model now includes reserved-DPS funding and theoretical intrinsic-value rights sales, but actual payment dates, holder-specific rights choices, realized sale prices and bank receipts are not modeled. The two DPS-only files remain sensitivities, not substitutes for the full theoretical portfolio.',
+      '2. The self-financing ex-date Total Return model includes reserved-DPS funding and theoretical intrinsic-value rights sales. Actual payment dates, holder-specific rights choices, realized sale prices and bank receipts remain outside the theoretical portfolio. The two DPS-only files remain sensitivities.',
       '3. Volume adjustment is derived using share-count changes, not externally validated by A1.',
       '4. The 15.8B share count is used as the earliest known anchor from the first ShareChange record and held back to 2007; earlier history needs independent confirmation.',
       '5. Theoretical rights valuation uses the 1,000 IRR subscription-price assumption and intrinsic-value sale/reinvestment. Actual holder-specific exercise/sale and payment records are still required for realized investor Total Return.',
