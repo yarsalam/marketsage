@@ -206,7 +206,7 @@ def acquire_symbol(row: dict, raw_root: Path, timeout: int, retries: int, pace: 
     code = row["ins_code"]
     folder = raw_root / row["slug"]
     folder.mkdir(parents=True, exist_ok=True)
-    bodies, coverage, errors = {}, [], []
+    bodies, coverage, errors, warnings = {}, [], [], []
     expected = {
         "A0": None, "A1": None, "DAILY": ("closingPriceDaily", list),
         "PA": ("priceAdjust", list), "SC": ("instrumentShareChange", list),
@@ -232,8 +232,9 @@ def acquire_symbol(row: dict, raw_root: Path, timeout: int, retries: int, pace: 
             coverage.append(name if name in {"A0", "A1", "DAILY", "PA", "SC"} else
                             "CODAL" if name == "CODAL" else None)
         except Exception as exc:
-            errors.append(f"{name}: {type(exc).__name__}: {exc}")
-    return bodies, sorted({x for x in coverage if x}), errors
+            message = f"{name}: {type(exc).__name__}: {exc}"
+            (warnings if name == "CODAL" else errors).append(message)
+    return bodies, sorted({x for x in coverage if x}), errors, warnings
 
 
 def derive_row(candidate: dict, bodies: dict, as_of: date) -> dict:
@@ -252,15 +253,17 @@ def derive_row(candidate: dict, bodies: dict, as_of: date) -> dict:
 
     # Verify provider identity when fields are supplied; absence is a QA gap.
     provider_isin = first_value(identity, ("cIsin", "cisin", "ISIN"))
-    provider_code = first_value(identity, ("insCode", "inscode", "InsCode"))
+    provider_code = first_value(info, ("insCode", "inscode", "InsCode")) or first_value(identity, ("insCode", "inscode", "InsCode"))
     if provider_isin and str(provider_isin).strip() != candidate["isin"]:
         raise CaptureError("TSETMC identity ISIN mismatch")
     if provider_code and str(provider_code).strip() != candidate["ins_code"]:
         raise CaptureError("TSETMC identity insCode mismatch")
     if not provider_isin or not provider_code:
-        raise CaptureError("TSETMC identity response lacks explicit ISIN/insCode verification")
+        raise CaptureError("TSETMC identity/info responses lack explicit ISIN/insCode verification")
     if not a0 or not a1:
         raise CaptureError("A0/A1 history missing")
+    if [x["date"] for x in a0] != [x["date"] for x in a1]:
+        raise CaptureError("A0/A1 date sets differ; source history reconciliation required")
     last_trade = a0[-1]["date"]
     if last_trade > as_of:
         raise CaptureError("A0 last trade date exceeds market snapshot date")
@@ -305,7 +308,7 @@ def derive_row(candidate: dict, bodies: dict, as_of: date) -> dict:
     if sc:
         action_types.append("SC")
     unresolved = len(pa) + len(sc)  # No automatic legal-event/CODAL linkage is claimed.
-    active = last_trade >= as_of - timedelta(days=20) and any(x["volume"] > 0 for x in recent_a0)
+    active = last_trade >= as_of - timedelta(days=7) and any(x["volume"] > 0 for x in recent_a0)
     coverage = set()
     for name in ("A0", "A1", "DAILY", "PA", "SC"):
         if name in bodies:
@@ -365,13 +368,17 @@ def main() -> int:
     output_rows = []
     for index, candidate in enumerate(rows, 1):
         try:
-            bodies, coverage, errors = acquire_symbol(candidate, out / "raw", args.timeout, args.retries, args.pace)
+            bodies, coverage, errors, warnings = acquire_symbol(candidate, out / "raw", args.timeout, args.retries, args.pace)
             derived = derive_row(candidate, bodies, as_of)
             derived["_capture_errors"] = errors
+            derived["_capture_warnings"] = warnings
             output_rows.append(derived)
-            manifest["completed"].append(candidate["slug"])
-            if errors:
-                manifest["blocked"][candidate["slug"]] = errors
+            manifest["completed"] = sorted(set(manifest["completed"]) | {candidate["slug"]})
+            manifest["blocked"].pop(candidate["slug"], None)
+            if warnings:
+                manifest.setdefault("warnings", {})[candidate["slug"]] = warnings
+            else:
+                manifest.setdefault("warnings", {}).pop(candidate["slug"], None)
         except Exception as exc:
             manifest["blocked"][candidate["slug"]] = [f"{type(exc).__name__}: {exc}"]
         atomic_json(manifest_path, manifest)
@@ -385,7 +392,7 @@ def main() -> int:
             writer.writerow({key: row.get(key, "") for key in FIELDS})
     manifest["finished_at_utc"] = datetime.now(timezone.utc).isoformat()
     manifest["metrics_rows"] = len(output_rows)
-    manifest["status"] = "CAPTURE_COMPLETE_WITH_BLOCKERS" if manifest["blocked"] else "CAPTURE_COMPLETE"
+    manifest["status"] = "CAPTURE_COMPLETE_WITH_BLOCKERS" if manifest["blocked"] else ("CAPTURE_COMPLETE_WITH_WARNINGS" if manifest.get("warnings") else "CAPTURE_COMPLETE")
     atomic_json(manifest_path, manifest)
     print(json.dumps({k: manifest[k] for k in ("status", "as_of_date", "candidate_count", "metrics_rows", "blocked")}, ensure_ascii=False, indent=2))
     return 0 if not manifest["blocked"] else 2
