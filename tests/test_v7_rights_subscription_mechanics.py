@@ -8,6 +8,7 @@ from marketsage_adjustment_engine_v7.contracts import (
     EvidenceReference, EventDateKind, InstrumentIdentity, SourceKind, SourceObservation, TypedEventDate,
 )
 from marketsage_adjustment_engine_v7.gate import EvidenceGate
+from marketsage_adjustment_engine_v7.rights_subscription_review import ReviewedRightsSubscriptionMechanics
 
 
 def _rights_case(deadline=date(2026, 12, 20)):
@@ -79,3 +80,71 @@ def test_rights_subscription_gate_rejects_wrong_event_type():
     result = EvidenceGate().review_rights_subscription_mechanics(event, observation, decisions, evidence)
     assert not result.approved
     assert "UNSUPPORTED_RIGHTS_SUBSCRIPTION_EVENT_TYPE" in result.reasons
+
+
+
+def _reviewed_contract(**overrides):
+    values = {
+        "event_id": "rights-event",
+        "instrument_hash": "a" * 64,
+        "observation_id": "rights-codal",
+        "decision_id": "dr-rights",
+        "offered_rights_shares": Decimal("1000000"),
+        "entitlement_numerator": Decimal("1"),
+        "entitlement_denominator": Decimal("5"),
+        "subscription_price_irr": Decimal("1000"),
+        "nominal_value_irr": Decimal("1000"),
+        "rights_start_date": date(2026, 12, 1),
+        "rights_end_date": date(2026, 12, 15),
+        "subscription_deadline": date(2026, 12, 20),
+        "registration_date": date(2027, 1, 5),
+        "evidence_ids": ("e-terms", "e-dates"),
+        "evidence_hashes": ("b" * 64, "c" * 64),
+    }
+    values.update(overrides)
+    return ReviewedRightsSubscriptionMechanics(**values)
+
+
+def test_rights_review_contract_rejects_non_decimal_numeric_values():
+    try:
+        _reviewed_contract(offered_rights_shares=1000000)
+    except ValueError as exc:
+        assert "offered_rights_shares" in str(exc)
+    else:
+        raise AssertionError("non-Decimal numeric value was accepted")
+
+
+def test_rights_review_contract_rejects_registration_before_deadline():
+    try:
+        _reviewed_contract(registration_date=date(2026, 12, 19))
+    except ValueError as exc:
+        assert "registration_date cannot precede" in str(exc)
+    else:
+        raise AssertionError("registration before deadline was accepted")
+
+
+def test_rights_review_contract_rejects_datetime_for_date_field():
+    try:
+        _reviewed_contract(rights_start_date=datetime(2026, 12, 1, tzinfo=timezone.utc))
+    except ValueError as exc:
+        assert "rights_start_date must be a date" in str(exc)
+    else:
+        raise AssertionError("datetime was accepted as a legal date")
+
+
+def test_rights_review_contract_rejects_duplicate_evidence_ids():
+    try:
+        _reviewed_contract(evidence_ids=("e-terms", "e-terms"))
+    except ValueError as exc:
+        assert "evidence IDs must be unique" in str(exc)
+    else:
+        raise AssertionError("duplicate evidence IDs were accepted")
+
+
+def test_rights_review_contract_rejects_malformed_instrument_hash():
+    try:
+        _reviewed_contract(instrument_hash="not-a-hash")
+    except ValueError as exc:
+        assert "instrument_hash" in str(exc)
+    else:
+        raise AssertionError("malformed instrument hash was accepted")
