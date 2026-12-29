@@ -390,6 +390,11 @@ def main() -> int:
     for index, candidate in enumerate(rows, 1):
         try:
             bodies, coverage, errors, warnings, artifacts = acquire_symbol(candidate, out / "raw", args.timeout, args.retries, args.pace)
+            previous_artifacts = manifest.get("raw_sources", {}).get(candidate["slug"], {})
+            for source_name, artifact in artifacts.items():
+                previous = previous_artifacts.get(source_name)
+                if previous and previous.get("sha256") != artifact["sha256"]:
+                    raise CaptureError(f"cached raw source hash changed for {source_name}")
             derived = derive_row(candidate, bodies, as_of)
             derived["_capture_errors"] = errors
             derived["_capture_warnings"] = warnings
