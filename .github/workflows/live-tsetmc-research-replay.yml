@@ -76,7 +76,8 @@ jobs:
             --run-id "pilot60-${{ github.run_id }}" \
             --max-rounds 20 --max-search-requests 20 --delay 3 --download-delay 1 \
             --symbols-csv "$RUNNER_TEMP/pilot-60-snapshot/pilot_60_codal_symbols.csv" \
-            --summary-json "$RUNNER_TEMP/pilot-60-snapshot/pilot_60_codal_summary.json"
+            --summary-json "$RUNNER_TEMP/pilot-60-snapshot/pilot_60_codal_summary.json" \\
+            --evidence-index-json "$RUNNER_TEMP/pilot-60-snapshot/pilot_60_codal_evidence_index.json"
 
       - name: Ensure optional pilot evidence artifact directory exists
         if: always()
