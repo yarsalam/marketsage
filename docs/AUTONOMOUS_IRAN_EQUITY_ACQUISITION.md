@@ -27,11 +27,12 @@ The output root contains timestamped run folders. The CODAL archive/checkpoint i
 ## Run behavior
 
 1. TSETMC acquisition: A0 and A1 chart histories, daily closing-price history, PA records, SC records, instrument identity and the last-trading-day endpoint are captured independently. Raw transport bytes, decoded payloads, normalized data, request metrics and SHA-256 hashes are retained by the existing downloader.
-2. CODAL acquisition: corporate-action categories for capital increases, shareholder meetings, material disclosures and dividend schedules are searched. Main reports, attachment indexes and downloadable attachments are preserved with per-file hashes and a resumable manifest.
-3. Best-effort adjustment: when A0 exists, every valid PA factor is applied once to earlier OHLC rows. A same-date PA+SC event uses PA once for price; SC is kept as a separate share/volume dimension. An SC-only date uses old/new shares as a provisional price factor. Adjusted volume is put on the latest known share basis when an SC chain exists. No raw OHLC anomaly is silently repaired.
-4. Validation: if A1 exists, A0/A1 date coverage is compared and mismatches are reported, not silently dropped.
-5. Strict model attempt: the existing document-backed Foolad builder is attempted only when its reviewed event ledgers and all required TSETMC inputs exist. A strict-builder error becomes a reported gap; it does not erase the feed-based output.
-6. Gap report: both autonomous_adjustment_report.json and .md list provider failures, missing datasets, unresolved PA/SC-to-CODAL document mapping, missing reviewed event ledgers, actual holder-level cashflow gaps and official-gazette coverage gaps.
+2. Best-effort adjustment starts as soon as the TSETMC attempt ends. It does not wait for CODAL documents: every available PA/SC factor is applied to A0 immediately, and A1 validation runs if A1 arrived.
+3. CODAL acquisition then searches corporate-action categories for capital increases, shareholder meetings, material disclosures and dividend schedules. Main reports, attachment indexes and downloadable attachments are preserved with per-file hashes and a resumable manifest. A missing or rate-limited CODAL document therefore cannot block the already-generated price series.
+4. Best-effort adjustment: when A0 exists, every valid PA factor is applied once to earlier OHLC rows. A same-date PA+SC event uses PA once for price; SC is kept as a separate share/volume dimension. An SC-only date uses old/new shares as a provisional price factor. Adjusted volume is put on the latest known share basis when an SC chain exists. No raw OHLC anomaly is silently repaired.
+5. Validation: if A1 exists, A0/A1 date coverage and daily adjusted OHLC/volume are compared; mismatches are reported, not silently dropped.
+6. Strict model attempt: the existing document-backed Foolad builder is attempted only when its reviewed event ledgers and all required TSETMC inputs exist. A strict-builder error becomes a reported gap; it does not erase the feed-based output.
+7. Gap report: both autonomous_adjustment_report.json and .md list provider failures, missing datasets, unresolved PA/SC-to-CODAL document mapping, missing reviewed event ledgers, actual holder-level cashflow gaps and official-gazette coverage gaps.
 
 ## Important interpretation
 
