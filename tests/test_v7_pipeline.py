@@ -169,6 +169,7 @@ def cash_dividend_bundle_data():
              "outcome": "MANUALLY_VERIFIED", "actor": "reviewer", "rationale": "amount and dates verified",
              "evidence_ids": ["e-class", "e-source", "e-quality", "e-ex", "e-pay"],
              "payload": {"flow_type": "CASH_DIVIDEND", "amount_per_share": "10",
+                         "amount_unit": "IRR_PER_SHARE", "amount_basis": "GROSS",
                          "currency": "IRR", "direction": "TO_INVESTOR",
                          "entitlement_date": "2024-01-03", "payment_date": "2024-02-01"}},
         ],
