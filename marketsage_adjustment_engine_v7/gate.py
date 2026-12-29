@@ -141,7 +141,15 @@ class EvidenceGate:
             reasons.append("EVENT_CLASSIFICATION_PAYLOAD_MISMATCH")
         source_link = accepted.get(DecisionDimension.SOURCE_LINK)
         if source_link:
-            if source_link.payload.get("event_id") != event.event_id or source_link.payload.get("observation_id") != observation.observation_id:
+            linked_observation_ids = source_link.payload.get("observation_ids")
+            observation_linked = (
+                source_link.payload.get("observation_id") == observation.observation_id
+                or (
+                    isinstance(linked_observation_ids, (list, tuple))
+                    and observation.observation_id in linked_observation_ids
+                )
+            )
+            if source_link.payload.get("event_id") != event.event_id or not observation_linked:
                 reasons.append("SOURCE_LINK_PAYLOAD_MISMATCH")
         quality = accepted.get(DecisionDimension.EVIDENCE_QUALITY)
         if quality:
