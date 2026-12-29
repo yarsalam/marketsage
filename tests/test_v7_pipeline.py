@@ -145,7 +145,7 @@ def test_v7_pipeline_blocks_unknown_event_type_even_with_pa_observation(tmp_path
                             symbol="فولاد", ins_code="46348559193224090"))
 
 
-def test_event_taxonomy_exposes_known_types_and_only_two_processing_paths():
+def test_event_taxonomy_exposes_factor_and_evidence_review_paths():
     from marketsage_adjustment_engine_v7.event_taxonomy import (
         CorporateActionType, ProcessingPath, event_type_catalog, resolve_event_type,
     )
