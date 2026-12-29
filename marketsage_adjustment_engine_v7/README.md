@@ -83,3 +83,20 @@ distinguish the full economic mechanics of paid rights, subscription price,
 rights trading, free shares, mixed allotments, or event-specific entitlement
 dates. Those require additional typed contracts and independently reviewed
 evidence before any such factor path can be enabled.
+
+
+## V7.4 rights/subscription mechanics evidence review
+
+V7.4 adds a standalone, research-only review for RIGHTS_ISSUE and
+RIGHTS_SUBSCRIPTION events. It records offered rights shares, the entitlement
+ratio, subscription price, nominal value, rights start/end dates and the
+subscription deadline, each linked to CODAL/issuer evidence and a manually
+verified decision. Date order and evidence coverage are checked. Registration
+date is retained when independently typed and evidenced.
+
+This gate is deliberately **not wired into the adjustment pipeline**:
+RIGHTS_ISSUE and RIGHTS_SUBSCRIPTION remain evidence-only taxonomy paths and
+cannot produce adjusted factors. It does not infer a theoretical ex-rights
+price, rights market value, paid-up share count or final allotment. Those need
+separate reviewed contracts for rights trading, payment/allotment and actual
+registration, followed by independent factor methodology validation.
