@@ -128,3 +128,15 @@ def test_approved_cashflow_contract_rejects_payment_before_entitlement():
             instrument_hash="a" * 64, observation_id="OBS",
             evidence_ids=("E",), evidence_hashes=("b" * 64,),
         )
+
+
+
+def test_cash_dividend_cannot_be_approved_as_a_price_factor():
+    event, observation, records, evidence = _case()
+    pa_observation = SourceObservation(
+        "PA-DIV-OBS", SourceKind.PA, event.instrument, date(2026, 3, 10),
+        "f" * 64, "tsetmc://price-adjust/1", "1",
+    )
+    result = EvidenceGate().approve_price_factor(event, pa_observation, records, evidence)
+    assert result.approved is False
+    assert "CASH_DIVIDEND_MUST_USE_CASHFLOW_GATE" in result.reasons
