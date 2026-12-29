@@ -84,6 +84,26 @@ def test_v7_gate_adapter_and_research_publish(tmp_path):
     assert (target / "approved-factors.json").is_file()
 
 
+def test_v7_pipeline_blocks_codal_only_unsupported_event_instead_of_silently_skipping(tmp_path):
+    bundle, raw = create_inputs(tmp_path)
+    data = json.loads(bundle.read_text(encoding="utf-8"))
+    data["observations"].append({
+        "observation_id": "codal-rights-1", "source_kind": "CODAL",
+        "provider_date": "2024-01-04", "payload_sha256": "d" * 64,
+        "source_locator": "codal://rights-issue/1",
+    })
+    data["events"].append({
+        "event_id": "evt-rights-1", "event_type": "RIGHTS_ISSUE",
+        "source_observation_ids": ["codal-rights-1"],
+        "typed_dates": [],
+    })
+    bundle.write_text(json.dumps(data, ensure_ascii=False), encoding="utf-8")
+
+    with pytest.raises(PipelineInputError, match="no linked PA/SC factor observation"):
+        run(SimpleNamespace(bundle=str(bundle), raw_csv=str(raw), output_dir=str(tmp_path / "out"),
+                            symbol="فولاد", ins_code="46348559193224090"))
+
+
 def test_v7_pipeline_rejects_cross_instrument_bundle(tmp_path):
     bundle, raw = create_inputs(tmp_path)
     data = json.loads(bundle.read_text(encoding="utf-8"))
