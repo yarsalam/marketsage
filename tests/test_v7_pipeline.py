@@ -70,6 +70,10 @@ def test_v7_gate_adapter_and_research_publish(tmp_path):
                                 symbol="فولاد", ins_code="46348559193224090")) == 0
     manifest = json.loads((workspace / "pipeline_manifest.json").read_text(encoding="utf-8"))
     assert manifest["approved_price_factors"] == 1
+    assert manifest["approved_cashflows"] == 0
+    assert manifest["total_return_computed"] is False
+    assert manifest["total_return_status"] == "NOT_COMPUTED_NO_VERIFIED_CASHFLOW_SERIES"
+    assert (workspace / "total-return.csv").exists() is False
     assert manifest["production_approved"] is False
     with (workspace / "adjusted-series.csv").open(encoding="utf-8", newline="") as stream:
         rows = list(csv.DictReader(stream))
