@@ -23,6 +23,7 @@ from marketsage_adjustment_engine_v7.contracts import (
 )
 from marketsage_adjustment_engine_v7.engine_adapter import adapt_approved_factors
 from marketsage_adjustment_engine_v7.gate import EvidenceGate
+from marketsage_adjustment_engine_v7.total_return import build_total_return_series
 
 
 class PipelineInputError(ValueError):
@@ -135,11 +136,31 @@ def run(args) -> int:
     )
     by_id = {x.observation_id: x for x in observations}
     gate = EvidenceGate()
-    price_results, volume_results, gate_audit = [], [], []
+    price_results, volume_results, cashflow_results, gate_audit = [], [], [], []
     for event in events:
         linked = [by_id[x] for x in event.source_observation_ids if x in by_id]
         if len(linked) != len(event.source_observation_ids):
             raise PipelineInputError(f"Event {event.event_id} references unknown observation")
+
+        if event.event_type == "CASH_DIVIDEND":
+            matches = [o for o in linked if o.source_kind in {SourceKind.CODAL, SourceKind.ISSUER_NOTICE}]
+            if len(matches) != 1:
+                raise PipelineInputError(
+                    f"Cash dividend {event.event_id} requires exactly one CODAL/ISSUER_NOTICE observation"
+                )
+            result = gate.approve_cashflow(event, matches[0], decisions, evidence)
+            gate_audit.append({
+                "event_id": event.event_id, "observation_id": matches[0].observation_id,
+                "dimension": result.dimension.value, "approved": result.approved,
+                "reasons": list(result.reasons), "decision_id": result.decision_id,
+            })
+            if not result.approved:
+                raise PipelineInputError(
+                    f"V7 cashflow gate rejected event={event.event_id}: {','.join(result.reasons)}"
+                )
+            cashflow_results.append(result)
+            continue
+
         for kind, method, target in (
             (SourceKind.PA, gate.approve_price_factor, price_results),
             (SourceKind.SC, gate.approve_volume_factor, volume_results),
@@ -160,8 +181,8 @@ def run(args) -> int:
                     f"V7 gate rejected event={event.event_id} source={kind.value}: {','.join(result.reasons)}"
                 )
             target.append(result)
-    if not price_results and not volume_results:
-        raise PipelineInputError("No PA/SC observations were approved; refusing to emit an unadjusted series")
+    if not price_results and not volume_results and not cashflow_results:
+        raise PipelineInputError("No approved price, volume or cashflow evidence; refusing to emit a series")
     adapted = adapt_approved_factors(
         raw_rows(raw_path), instrument, price_results, volume_results
     )
@@ -183,16 +204,66 @@ def run(args) -> int:
             "evidence_hashes": list(x.evidence_hashes), "policy_version": x.policy_version,
         } for x in adapted.applied_factors
     ], ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+    cashflows_path = out / "approved-cashflows.json"
+    cashflows_path.write_text(json.dumps([
+        {
+            "event_id": x.approved_output.event_id,
+            "decision_id": x.approved_output.decision_id,
+            "observation_id": x.approved_output.observation_id,
+            "amount_per_share": str(x.approved_output.amount_per_share),
+            "currency": x.approved_output.currency,
+            "direction": x.approved_output.direction,
+            "entitlement_date": x.approved_output.entitlement_date.isoformat(),
+            "payment_date": x.approved_output.payment_date.isoformat(),
+            "instrument_hash": x.approved_output.instrument_hash,
+            "evidence_ids": list(x.approved_output.evidence_ids),
+            "evidence_hashes": list(x.approved_output.evidence_hashes),
+            "policy_version": x.approved_output.policy_version,
+        } for x in cashflow_results
+    ], ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+
+    total_return_path = None
+    total_return_audit_path = None
+    if cashflow_results:
+        total_return = build_total_return_series(adapted, cashflow_results)
+        total_return_path = out / "total-return.csv"
+        with total_return_path.open("w", encoding="utf-8", newline="") as stream:
+            fields = list(total_return.rows[0].keys())
+            writer = csv.DictWriter(stream, fieldnames=fields, lineterminator="\n")
+            writer.writeheader()
+            for row in total_return.rows:
+                writer.writerow({key: str(value) if isinstance(value, Decimal) else value
+                                 for key, value in row.items()})
+        total_return_audit_path = out / "total-return-audit.json"
+        total_return_audit_path.write_text(
+            json.dumps({
+                "policy_version": total_return.policy_version,
+                "instrument_hash": total_return.instrument_hash,
+                "currency": total_return.currency,
+                "cashflows": list(total_return.cashflow_audit),
+                "reinvestment_policy": "ENTITLEMENT_DATE_CLOSE",
+                "cash_dividend_price_factors_applied": False,
+            }, ensure_ascii=False, indent=2) + "\n",
+            encoding="utf-8",
+        )
+
     manifest = {
         "schema_version": 1, "status": "RESEARCH_OUTPUT_NOT_PRODUCTION_APPROVED",
         "symbol": args.symbol, "ins_code": args.ins_code,
         "instrument_hash": adapted.instrument_hash, "policy_version": adapted.policy_version,
         "bundle_sha256": digest(bundle_path), "raw_csv_sha256": digest(raw_path),
         "adjusted_series_sha256": digest(series_path), "approved_factors_sha256": digest(factors_path),
+        "approved_cashflows_sha256": digest(cashflows_path),
         "raw_rows": len(raw_rows(raw_path)), "output_rows": len(adapted.rows),
         "approved_price_factors": len(price_results), "approved_volume_factors": len(volume_results),
+        "approved_cashflows": len(cashflow_results),
+        "total_return_status": "COMPUTED_RESEARCH_ONLY" if total_return_path else "NOT_COMPUTED_NO_VERIFIED_CASHFLOW_SERIES",
+        "total_return_computed": total_return_path is not None,
+        "total_return_sha256": digest(total_return_path) if total_return_path else None,
+        "total_return_audit_sha256": digest(total_return_audit_path) if total_return_audit_path else None,
+        "total_return_policy_version": "V7.2_EX_DATE_CLOSE_REINVESTMENT" if total_return_path else None,
         "gate_audit": gate_audit, "production_approved": False,
-        "accepted_series_promoted": False, "total_return_computed": False,
+        "accepted_series_promoted": False,
     }
     (out / "pipeline_manifest.json").write_text(
         json.dumps(manifest, ensure_ascii=False, indent=2) + "\n", encoding="utf-8"
@@ -207,15 +278,26 @@ def publish(args) -> int:
     manifest = load_json(manifest_path)
     if manifest.get("status") != "RESEARCH_OUTPUT_NOT_PRODUCTION_APPROVED" or manifest.get("production_approved") is not False:
         raise PipelineInputError("Input is not a valid research-only V7 output")
-    for filename, key in (
+    required_artifacts = [
         ("adjusted-series.csv", "adjusted_series_sha256"),
         ("approved-factors.json", "approved_factors_sha256"),
-    ):
+        ("approved-cashflows.json", "approved_cashflows_sha256"),
+    ]
+    if manifest.get("total_return_computed") is True:
+        required_artifacts.extend([
+            ("total-return.csv", "total_return_sha256"),
+            ("total-return-audit.json", "total_return_audit_sha256"),
+        ])
+    for filename, key in required_artifacts:
         path = source / filename
         if not path.is_file() or digest(path) != manifest.get(key):
             raise PipelineInputError(f"Published artifact missing or hash mismatch: {filename}")
     target.mkdir(parents=True, exist_ok=True)
-    for filename in ("adjusted-series.csv", "approved-factors.json", "pipeline_manifest.json"):
+    filenames = ["adjusted-series.csv", "approved-factors.json", "approved-cashflows.json",
+                 "pipeline_manifest.json"]
+    if manifest.get("total_return_computed") is True:
+        filenames.extend(["total-return.csv", "total-return-audit.json"])
+    for filename in filenames:
         shutil.copy2(source / filename, target / filename)
     print(json.dumps({"status": "PUBLISHED_RESEARCH_ARTIFACTS_ONLY", "output_dir": str(target)}, ensure_ascii=False))
     return 0
