@@ -82,7 +82,7 @@ class ActualTotalReturnTests(unittest.TestCase):
             {"date": "2020-01-01", "close_raw_irr": 100},
             {"date": "2020-01-02", "close_raw_irr": 110},
         ]
-        events = [event("CONTRIBUTION", "2020-01-02", cash=10, external=10, timing="start")]
+        events = [event("CONTRIBUTION", "2020-01-02", cash=-10, shares=0.1, external=10, timing="start")]
         daily, _ = build_actual_total_return_series(prices, events)
         self.assertAlmostEqual(daily[-1]["actual_total_return_index_base_100"], 110.0, places=9)
 
