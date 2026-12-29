@@ -324,7 +324,7 @@ def derive_row(candidate: dict, bodies: dict, as_of: date) -> dict:
     if a1_aligned:
         coverage.add("A1")
     if "CODAL" in bodies:
-        coverage.add("CODAL")
+        coverage.add("TSETMC_CODAL_MIRROR")
     return {
         "as_of_date": as_of.isoformat(), "symbol": candidate["symbol"], "slug": candidate["slug"],
         "ins_code": candidate["ins_code"], "isin": candidate["isin"],
