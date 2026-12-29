@@ -40,6 +40,9 @@ def _apply_event(state: dict, event: Mapping[str, object], close: float,
     event_id = str(event.get("event_id", "")).strip()
     if not event_id:
         raise ValueError("Every actual cashflow event requires event_id")
+    event_type = str(event.get("event_type", "")).strip()
+    if not event_type:
+        raise ValueError(f"Actual cashflow event {event_id} requires event_type")
     status = str(event.get("verification_status", "")).strip().upper()
     source_ref = str(event.get("source_ref", "")).strip()
     source_hash = str(event.get("source_sha256", "")).strip().lower()
@@ -74,7 +77,7 @@ def _apply_event(state: dict, event: Mapping[str, object], close: float,
     return {
         "event_id": event_id,
         "sequence": int(event.get("sequence") or 0),
-        "event_type": str(event.get("event_type", "")).strip(),
+        "event_type": event_type,
         "event_date": str(event.get("date", "")).strip(),
         "effective_chart_session": effective_session,
         "flow_timing": str(event.get("flow_timing", "end")).strip().lower(),
