@@ -55,3 +55,41 @@ The computational engine is complete for the supplied event and rights assumptio
 - A1 residuals and all raw OHLC exceptions remain visible; no factors are fit to A1.
 
 CODAL source retrieval, original-file SHA-256 archival, and final acceptance remain a separate evidence workstream and do not prevent this engine from producing its research outputs.
+
+## Actual investor Total Return engine (ready for verified documents)
+
+A separate generic calculator is implemented at `marketsage_adjustment_engine_v7/actual_total_return.py`, with CLI `scripts/research/build_actual_total_return.py`. It is not Foolad-specific and can be reused for the 60-symbol universe.
+
+Input template:
+`data/market-research/iran-equities/adjustment-evidence/foolad/actual_total_return_cashflows_template.csv`
+
+Each row is a portfolio-ledger movement with:
+- `date`, `sequence`, `event_id`, `event_type`
+- `cash_delta_irr`, `shares_delta`
+- `receivable_delta_irr`, `rights_asset_delta_irr`
+- `external_flow_irr` (positive = investor capital contribution; negative = withdrawal)
+- `flow_timing` (`start` or `end`)
+- `source_ref`, `source_sha256`, `verification_status`
+
+Event mapping:
+- Dividend record/entitlement: positive `receivable_delta_irr`.
+- Actual dividend payment: negative receivable and positive cash on the actual payment date.
+- Dividend reinvestment: negative cash and positive shares.
+- Rights entitlement: positive rights asset using the verified market value or documented valuation.
+- Rights sale: negative rights asset and positive cash at the realized sale price/date.
+- Rights exercise: negative rights asset, subscription cash payment, positive `external_flow_irr`, and shares credited on the actual registration date.
+- Free shares: positive `shares_delta`.
+
+The calculator maps non-trading cashflow dates to the first chart session on/after the event date, applies deterministic same-day `sequence`, maintains cash/receivable/rights balances, and computes a time-weighted return index. It fails closed unless every event is marked VERIFIED/ACCEPTED and has a source reference plus a valid 64-character SHA-256.
+
+Example after the actual cashflow ledger is populated from source documents:
+
+```bash
+python scripts/research/build_actual_total_return.py \
+  --prices /path/to/adjusted_ohlcv_full_history.csv \
+  --cashflows /path/to/actual_total_return_cashflows.csv \
+  --output-dir /path/to/actual-total-return
+```
+
+This means the computational engine is ready for actual investor cashflows; it does not claim that the current proposed payment schedules are bank receipts or that actual holder-level outcomes have already been loaded.
+
