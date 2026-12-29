@@ -323,7 +323,9 @@ def main() -> int:
     elif not a1_path.is_file():
         report["gaps"].append({"source": "TSETMC_A1", "gap": "A1_UNAVAILABLE"})
 
-    event_count = int(report["adjustment"].get("feed_based", {}).get("unique_event_dates", 0))
+    event_count = int(report["adjustment"].get("feed_based", {}).get(
+        "unique_event_dates", len({event_date(x) for x in pa_rows} | {event_date(x) for x in sc_rows})
+    ))
     report["adjustment"]["feed_event_dates"] = event_count
     report["adjustment"]["codal_discovered_letters"] = report["provider_runs"].get("codal", {}).get("letters", 0)
     if event_count:
