@@ -272,3 +272,45 @@ def test_config_rejects_inline_and_file_universes_together(tmp_path):
     config_path.write_text(json.dumps(config, ensure_ascii=False), encoding="utf-8")
     with pytest.raises(PipelineError, match="either symbols or symbols_file"):
         orchestrator.read_config(config_path)
+
+
+
+def test_codal_failure_does_not_prevent_tsetmc_acquisition(tmp_path, monkeypatch):
+    root = tmp_path / "repo"
+    root.mkdir()
+    evidence = root / "evidence"
+    canonical = evidence / "foolad" / "identity.json"
+    canonical.parent.mkdir(parents=True)
+    canonical.write_text('{"insCode":"123"}', encoding="utf-8")
+    config_path = root / "orchestrator.json"
+    config_path.write_text(json.dumps({
+        "schema_version": 1,
+        "repo_root": ".",
+        "evidence_root": "evidence",
+        "run_root": "runs",
+        "symbols": [{"symbol": "فولاد", "slug": "foolad", "ins_code": "123"}],
+        "collectors": {
+            "codal": {"argv": ["codal"], "resume_safe": True},
+            "tsetmc": {"argv": ["tsetmc"], "resume_safe": True},
+        },
+        "identity_glob": "*identity*.json",
+    }, ensure_ascii=False), encoding="utf-8")
+
+    calls = []
+
+    def fake_run_stage(manifest, name, argv, output, *_args, **_kwargs):
+        calls.append(name)
+        if name == "codal":
+            raise StageExecutionError("CODAL network unavailable")
+        output.mkdir(parents=True, exist_ok=True)
+        (output / "identity.json").write_text('{"insCode":"123"}', encoding="utf-8")
+        manifest.setdefault("stages", {})[name] = {"status": "SUCCEEDED"}
+
+    monkeypatch.setattr(orchestrator, "run_stage", fake_run_stage)
+    result = orchestrator.run(config_path, run_id="codal-outage-test")
+
+    assert calls == ["codal", "tsetmc:foolad"]
+    assert result["state"] == "BLOCKED_CODAL_ACQUISITION"
+    assert result["change_plan"]["codal_collection_failed"] is True
+    assert "tsetmc:foolad" in result["source_directories"]
+    assert result["stages"]["tsetmc:foolad"]["status"] == "SUCCEEDED"
