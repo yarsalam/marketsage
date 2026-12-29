@@ -182,6 +182,44 @@ def build_feed_adjustment(a0: list[dict[str, Any]], pa: list[dict[str, Any]],
     }
 
 
+def validate_against_a1(adjusted_csv: Path, a1_rows: list[dict[str, Any]],
+                        out: Path) -> dict[str, Any]:
+    with adjusted_csv.open(encoding="utf-8-sig", newline="") as f:
+        adjusted = {r["date"].replace("-", ""): r for r in csv.DictReader(f)}
+    reference = {str(r["date"]): r for r in a1_rows}
+    common = sorted(set(adjusted) & set(reference))
+    if not common:
+        raise ValueError("No common A0/A1 dates for independent price validation")
+    fields = ("open", "high", "low", "last", "close")
+    counts = {field: 0 for field in fields}
+    max_abs = {field: 0.0 for field in fields}
+    rows: list[dict[str, Any]] = []
+    for d in common:
+        result: dict[str, Any] = {"date": f"{d[:4]}-{d[4:6]}-{d[6:8]}"}
+        for field in fields:
+            predicted = float(adjusted[d][f"{field}_adjusted"])
+            actual = float(reference[d][field])
+            result[f"{field}_calculated"] = predicted
+            result[f"{field}_a1"] = actual
+            result[f"{field}_abs_diff"] = abs(predicted - actual)
+            result[f"{field}_nearest_integer_match"] = math.floor(predicted + 0.5) == int(actual)
+            counts[field] += int(result[f"{field}_nearest_integer_match"])
+            max_abs[field] = max(max_abs[field], abs(predicted - actual))
+        result["raw_volume_matches_a1"] = int(float(adjusted[d]["volume_raw"])) == int(float(reference[d]["volume"]))
+        rows.append(result)
+    path = out / "a1_validation_daily.csv"
+    with path.open("w", newline="", encoding="utf-8-sig") as f:
+        writer = csv.DictWriter(f, fieldnames=list(rows[0]))
+        writer.writeheader()
+        writer.writerows(rows)
+    return {
+        "compared_rows": len(common), "a0_rows": len(adjusted), "a1_rows": len(reference),
+        "nearest_integer_matches": counts, "max_absolute_error": max_abs,
+        "raw_volume_exact_match_count": sum(bool(r["raw_volume_matches_a1"]) for r in rows),
+        "daily_file": str(path),
+    }
+
+
 def run_command(command: list[str], cwd: Path) -> dict[str, Any]:
     try:
         proc = subprocess.run(command, cwd=cwd, text=True, capture_output=True, check=False)
