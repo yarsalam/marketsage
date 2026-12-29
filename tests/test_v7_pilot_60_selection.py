@@ -125,3 +125,10 @@ def test_missing_optional_metrics_are_retained_for_data_quality_cohort(tmp_path)
     assert result["selected_count"] == 60
     challenge = [x for x in result["selected_symbols"] if x["cohort"] == "DATA_QUALITY_CHALLENGE"]
     assert any(x["ins_code"] == rows[-1]["ins_code"] for x in challenge)
+
+
+def test_duplicate_symbol_names_fail_closed(tmp_path):
+    path = tmp_path / "duplicate-symbol.csv"
+    _write(path, [_row(1), _row(2, symbol="S1")])
+    with pytest.raises(SelectionError, match="duplicate symbol"):
+        load_snapshot(path, "2026-12-27")
