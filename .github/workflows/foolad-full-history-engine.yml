@@ -5,14 +5,20 @@ on:
     branches: ["research/**"]
     paths:
       - "scripts/research/build_foolad_final_adjustment.py"
+      - "scripts/research/build_actual_total_return.py"
+      - "marketsage_adjustment_engine_v7/actual_total_return.py"
       - "tests/test_foolad_full_history_builder.py"
+      - "tests/test_actual_total_return.py"
       - "data/market-research/iran-equities/adjustment-evidence/foolad/**"
       - "data/market-research/iran-equities/adjustment-evidence/_shared/official_chart_validation/foolad_official_chart_*.decoded.csv"
       - ".github/workflows/foolad-full-history-engine.yml"
   pull_request:
     paths:
       - "scripts/research/build_foolad_final_adjustment.py"
+      - "scripts/research/build_actual_total_return.py"
+      - "marketsage_adjustment_engine_v7/actual_total_return.py"
       - "tests/test_foolad_full_history_builder.py"
+      - "tests/test_actual_total_return.py"
       - "data/market-research/iran-equities/adjustment-evidence/foolad/**"
       - "data/market-research/iran-equities/adjustment-evidence/_shared/official_chart_validation/foolad_official_chart_*.decoded.csv"
       - ".github/workflows/foolad-full-history-engine.yml"
@@ -38,9 +44,11 @@ jobs:
         uses: actions/setup-python@v5
         with:
           python-version: "3.12"
-      - name: Run full-history regression
+      - name: Test verified holder-level Total Return engine
+        run: python -m unittest discover -s tests -p "test_actual_total_return.py" -v
+      - name: Run Foolad full-history regression
         run: python -m unittest discover -s tests -p "test_foolad_full_history_builder.py" -v
-      - name: Build all research series
+      - name: Build all Foolad research series
         run: >-
           python scripts/research/build_foolad_final_adjustment.py
           --symbol-dir data/market-research/iran-equities/adjustment-evidence/foolad
