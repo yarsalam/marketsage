@@ -351,15 +351,26 @@ def derive_row(candidate: dict, bodies: dict, as_of: date) -> dict:
     }
 
 
+def selection_eligible(metrics_rows: int, minimum_metrics_rows: int) -> bool:
+    """A partial capture may proceed to the fail-closed selector when enough rows exist."""
+    if minimum_metrics_rows < 60:
+        raise ValueError("minimum_metrics_rows must be at least 60")
+    return metrics_rows >= minimum_metrics_rows
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--catalog", type=Path, required=True)
     parser.add_argument("--output-dir", type=Path, required=True)
     parser.add_argument("--limit", type=int, default=0, help="0 captures all candidates")
+    parser.add_argument("--minimum-metrics-rows", type=int, default=60,
+                        help="minimum verified rows required to run the fail-closed selector")
     parser.add_argument("--pace", type=float, default=0.25)
     parser.add_argument("--timeout", type=int, default=30)
     parser.add_argument("--retries", type=int, default=2)
     args = parser.parse_args()
+    if args.minimum_metrics_rows < 60:
+        parser.error("--minimum-metrics-rows must be at least 60")
     out = args.output_dir.resolve()
     out.mkdir(parents=True, exist_ok=True)
     rows = load_catalog(args.catalog)
@@ -432,10 +443,24 @@ def main() -> int:
     manifest["metrics_rows"] = len(output_rows)
     manifest["active_candidate_count"] = len(output_rows)
     manifest["inactive_candidate_count"] = len(manifest.get("inactive", []))
-    manifest["status"] = "CAPTURE_COMPLETE_WITH_BLOCKERS" if manifest["blocked"] else ("CAPTURE_COMPLETE_WITH_WARNINGS" if manifest.get("warnings") else "CAPTURE_COMPLETE")
+    eligible = selection_eligible(len(output_rows), args.minimum_metrics_rows)
+    manifest["selection_eligible"] = eligible
+    manifest["selection_eligibility_minimum_metrics_rows"] = args.minimum_metrics_rows
+    if manifest["blocked"]:
+        manifest["status"] = (
+            "CAPTURE_PARTIAL_USABLE_WITH_BLOCKERS" if eligible
+            else "CAPTURE_INSUFFICIENT_ROWS_WITH_BLOCKERS"
+        )
+    else:
+        manifest["status"] = "CAPTURE_COMPLETE_WITH_WARNINGS" if manifest.get("warnings") else "CAPTURE_COMPLETE"
     atomic_json(manifest_path, manifest)
-    print(json.dumps({k: manifest[k] for k in ("status", "as_of_date", "candidate_count", "active_candidate_count", "inactive_candidate_count", "metrics_rows", "blocked")}, ensure_ascii=False, indent=2))
-    return 0 if not manifest["blocked"] else 2
+    print(json.dumps({k: manifest[k] for k in (
+        "status", "as_of_date", "candidate_count", "active_candidate_count",
+        "inactive_candidate_count", "metrics_rows", "selection_eligible", "blocked"
+    )}, ensure_ascii=False, indent=2))
+    # A non-zero exit is reserved for captures that cannot safely enter selection.
+    # The selector itself remains responsible for enforcing all cohort constraints.
+    return 0 if eligible else 2
 
 
 if __name__ == "__main__":
