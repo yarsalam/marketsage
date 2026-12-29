@@ -122,6 +122,17 @@ def build_report(selection: dict, capture: dict, metrics: dict[str, dict],
 
         letters = letters_by_symbol[symbol]
         file_records = files_by_symbol[symbol]
+        hash_verified_metadata = []
+        invalid_metadata = []
+        for letter in letters:
+            metadata_path = Path(letter.get("metadata_path", ""))
+            if (metadata_path.is_file()
+                    and sha256_file(metadata_path) == letter.get("metadata_sha256")):
+                hash_verified_metadata.append(letter)
+            else:
+                invalid_metadata.append(letter)
+        if invalid_metadata:
+            gaps.append("CODAL_METADATA_MISSING_OR_HASH_MISMATCH")
         hash_verified_downloads = []
         failed_downloads = []
         for record in file_records:
@@ -156,6 +167,8 @@ def build_report(selection: dict, capture: dict, metrics: dict[str, dict],
             "tsetmc_raw_source_count": len(source_records),
             "codal_discovery_complete": symbol in codal_complete,
             "codal_letter_count": len(letters),
+            "codal_metadata_hash_verified_count": len(hash_verified_metadata),
+            "codal_metadata_missing_or_hash_mismatch_count": len(invalid_metadata),
             "codal_file_record_count": len(file_records),
             "codal_hash_verified_download_count": len(hash_verified_downloads),
             "codal_unverified_or_failed_download_count": len(failed_downloads),
