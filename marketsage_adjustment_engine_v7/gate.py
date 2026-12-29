@@ -147,9 +147,6 @@ class EvidenceGate:
                 reasons.append("EVIDENCE_QUALITY_NOT_ACCEPTED")
 
     def approve_price_factor(self, event, observation, records, evidence_refs=()):
-        if isinstance(event, CorporateActionEvent) and event.event_type == "CASH_DIVIDEND":
-            return GateResult(False, event.event_id, DecisionDimension.PRICE_FACTOR,
-                              ("CASH_DIVIDEND_MUST_USE_CASHFLOW_GATE",))
         return self._approve(event, observation, records, evidence_refs, SourceKind.PA,
                              DecisionDimension.PRICE_FACTOR, ApprovedPriceFactor)
 
