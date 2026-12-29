@@ -295,3 +295,55 @@ class VerifiedCashflow:
         refs=tuple(_text(x,"evidence_id") for x in self.evidence_ids)
         if not refs or len(set(refs)) != len(refs): raise ValueError("cashflow requires unique evidence references")
         object.__setattr__(self,"evidence_ids",refs)
+
+
+@dataclass(frozen=True, slots=True)
+class ApprovedCashflow:
+    """Human-approved per-share cash dividend with explicit entitlement/payment dates."""
+
+    event_id: str
+    amount_per_share: Decimal
+    currency: str
+    direction: str
+    entitlement_date: date
+    payment_date: date
+    decision_id: str
+    instrument_hash: str
+    observation_id: str
+    evidence_ids: Tuple[str, ...]
+    evidence_hashes: Tuple[str, ...]
+    flow_type: str = "CASH_DIVIDEND"
+    policy_version: str = "v7.2"
+
+    def __post_init__(self):
+        object.__setattr__(self, "event_id", _text(self.event_id, "event_id"))
+        object.__setattr__(self, "amount_per_share", _decimal(self.amount_per_share, "amount_per_share"))
+        if self.amount_per_share <= 0:
+            raise ValueError("cash dividend amount_per_share must be positive")
+        object.__setattr__(self, "currency", _text(self.currency, "currency").upper())
+        direction = _text(self.direction, "direction").upper()
+        if direction != "TO_INVESTOR":
+            raise ValueError("V7.2 supports only cash dividends paid to the investor")
+        object.__setattr__(self, "direction", direction)
+        if not isinstance(self.entitlement_date, date) or isinstance(self.entitlement_date, datetime):
+            raise ValueError("entitlement_date must be a date")
+        if not isinstance(self.payment_date, date) or isinstance(self.payment_date, datetime):
+            raise ValueError("payment_date must be a date")
+        if self.payment_date < self.entitlement_date:
+            raise ValueError("payment_date cannot precede entitlement_date")
+        object.__setattr__(self, "decision_id", _text(self.decision_id, "decision_id"))
+        object.__setattr__(self, "instrument_hash", _hash(self.instrument_hash, "instrument_hash"))
+        object.__setattr__(self, "observation_id", _text(self.observation_id, "observation_id"))
+        evidence_ids = tuple(_text(x, "evidence_id") for x in self.evidence_ids)
+        if not evidence_ids or len(set(evidence_ids)) != len(evidence_ids):
+            raise ValueError("approved cashflow requires unique evidence IDs")
+        object.__setattr__(self, "evidence_ids", evidence_ids)
+        evidence_hashes = tuple(_hash(x, "evidence_hash") for x in self.evidence_hashes)
+        if not evidence_hashes:
+            raise ValueError("approved cashflow requires evidence hashes")
+        object.__setattr__(self, "evidence_hashes", evidence_hashes)
+        flow_type = _text(self.flow_type, "flow_type").upper()
+        if flow_type != "CASH_DIVIDEND":
+            raise ValueError("unsupported approved cashflow type")
+        object.__setattr__(self, "flow_type", flow_type)
+        object.__setattr__(self, "policy_version", _text(self.policy_version, "policy_version"))
