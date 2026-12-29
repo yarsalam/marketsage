@@ -72,8 +72,6 @@ class ReviewedRightsSubscriptionMechanics:
                 self.registration_date, datetime
             ):
                 raise ValueError("registration_date must be a date or None")
-            if self.registration_date < self.subscription_deadline:
-                raise ValueError("registration_date cannot precede subscription_deadline")
 
         evidence_ids = tuple(self.evidence_ids)
         evidence_hashes = tuple(self.evidence_hashes)
