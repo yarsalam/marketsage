@@ -226,7 +226,7 @@ def main() -> int:
 
     evidence_index = build_evidence_index(symbols, args.output_root, args.run_id)
     args.evidence_index_json.parent.mkdir(parents=True, exist_ok=True)
-    args.evidence_index_json.write_text(json.dumps(evidence_index, ensure_ascii=False, indent=2, sort_keys=True) + "\\n", encoding="utf-8")
+    args.evidence_index_json.write_text(json.dumps(evidence_index, ensure_ascii=False, indent=2, sort_keys=True) + "\n", encoding="utf-8")
     summary = {
         "schema": "marketsage.pilot60.direct-codal-acquisition.v1",
         "run_id": args.run_id,
