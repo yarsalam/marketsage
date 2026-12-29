@@ -37,7 +37,7 @@ def test_derive_refuses_missing_identity_verification():
                                "IDENTITY": {}, "INFO": {}}, date(2026, 12, 27))
 
 
-def test_a0_a1_history_date_mismatch_is_rejected():
+def test_a0_a1_history_date_mismatch_becomes_data_quality_gap():
     candidate = {
         "symbol": "TEST", "slug": "ins-123", "ins_code": "123", "isin": "IRO1TEST0001",
         "company_name": "Test", "sector_code": "1234",
@@ -49,8 +49,9 @@ def test_a0_a1_history_date_mismatch_is_rejected():
         "IDENTITY": {"cIsin": "IRO1TEST0001", "cSecVal": "1234"},
         "INFO": {"insCode": "123", "zTitad": 1000},
     }
-    with pytest.raises(CaptureError, match="A0/A1 date sets differ"):
-        derive_row(candidate, bodies, date(2026, 12, 27))
+    row = derive_row(candidate, bodies, date(2026, 12, 27))
+    assert row["data_gap_days"] == 20
+    assert "A1" not in row["source_coverage"]
 
 
 def test_live_sector_mismatch_is_rejected():
