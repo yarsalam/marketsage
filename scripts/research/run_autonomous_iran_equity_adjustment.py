@@ -436,8 +436,39 @@ def main() -> int:
     else:
         report["provider_runs"]["codal"] = {"status": "SKIPPED"}
 
+    codal_status = report["provider_runs"].get("codal", {}).get("status", "UNKNOWN")
+    codal_result = report["provider_runs"].get("codal", {})
+    if codal_status not in {"COMPLETED", "SKIPPED"}:
+        report["gaps"].append({
+            "source": "CODAL_SEARCH",
+            "gap": "SEARCH_INCOMPLETE_OR_PROVIDER_ERROR",
+            "status": codal_status,
+            "detail": codal_result.get("stopped_reason", codal_result.get("stderr_tail", codal_result.get("error", ""))),
+        })
+    if codal_result.get("failed_files", 0) or codal_result.get("error_records", 0):
+        report["gaps"].append({
+            "source": "CODAL_DOCUMENT_DOWNLOAD",
+            "gap": "ONE_OR_MORE_DOCUMENT_DOWNLOADS_FAILED",
+            "failed_files": codal_result.get("failed_files", 0),
+            "error_records": codal_result.get("error_records", 0),
+            "file_status_counts": codal_result.get("file_status_counts", {}),
+        })
+    if codal_result.get("candidate_files", 0):
+        report["gaps"].append({
+            "source": "CODAL_DOCUMENT_VALIDATION",
+            "gap": "DOWNLOADED_CANDIDATE_FILES_NEED_REVIEW",
+            "candidate_files": codal_result.get("candidate_files", 0),
+        })
+    if codal_result.get("no_attachment_links", 0):
+        report["gaps"].append({
+            "source": "CODAL_ATTACHMENTS",
+            "gap": "ATTACHMENT_INDEX_HAS_NO_DETECTED_FILE_LINKS",
+            "letters": codal_result.get("no_attachment_links", 0),
+            "detail": "No explicit file links were detected; this does not prove that the disclosure has no attachments.",
+        })
+
     report["adjustment"]["feed_event_dates"] = event_count
-    report["adjustment"]["codal_discovered_letters"] = report["provider_runs"].get("codal", {}).get("letters", 0)
+    report["adjustment"]["codal_discovered_letters"] = codal_result.get("letters", 0)
     if event_count:
         report["gaps"].append({
             "source": "CODAL_EVENT_CLASSIFICATION",
