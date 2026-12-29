@@ -279,7 +279,7 @@ def run(args) -> int:
             "evidence_hashes": list(item.approved_output.evidence_hashes),
             "policy_version": item.approved_output.policy_version,
         } for item in mechanics_results
-    ], ensure_ascii=False, indent=2) + "\\n", encoding="utf-8")
+    ], ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
 
     cashflows_path = out / "approved-cashflows.json"
     cashflows_path.write_text(json.dumps([
