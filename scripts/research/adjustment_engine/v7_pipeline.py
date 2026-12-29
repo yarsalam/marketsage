@@ -332,7 +332,7 @@ def run(args) -> int:
             "policy_version": item.approved_output.policy_version,
             "factor_approved": False,
         } for item in rights_results
-    ], ensure_ascii=False, indent=2) + "\\n", encoding="utf-8")
+    ], ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
 
     cashflows_path = out / "approved-cashflows.json"
     cashflows_path.write_text(json.dumps([
