@@ -22,6 +22,9 @@ from marketsage_adjustment_engine_v7.contracts import (
     InstrumentIdentity, SourceKind, SourceObservation, TypedEventDate,
 )
 from marketsage_adjustment_engine_v7.engine_adapter import adapt_approved_factors
+from marketsage_adjustment_engine_v7.event_taxonomy import (
+    ProcessingPath, resolve_event_type,
+)
 from marketsage_adjustment_engine_v7.gate import EvidenceGate
 from marketsage_adjustment_engine_v7.total_return import build_total_return_series
 
@@ -142,7 +145,16 @@ def run(args) -> int:
         if len(linked) != len(event.source_observation_ids):
             raise PipelineInputError(f"Event {event.event_id} references unknown observation")
 
-        if event.event_type == "CASH_DIVIDEND":
+        try:
+            event_policy = resolve_event_type(event.event_type)
+        except ValueError as exc:
+            linked_kinds = ",".join(sorted({item.source_kind.value for item in linked}))
+            raise PipelineInputError(
+                f"Corporate action taxonomy blocked event={event.event_id} "
+                f"type={event.event_type}: {exc}; linked source kinds: {linked_kinds or 'none'}"
+            ) from exc
+
+        if event_policy.processing_path is ProcessingPath.CASHFLOW_GATE:
             matches = [o for o in linked if o.source_kind in {SourceKind.CODAL, SourceKind.ISSUER_NOTICE}]
             if len(matches) != 1:
                 raise PipelineInputError(
@@ -160,6 +172,12 @@ def run(args) -> int:
                 )
             cashflow_results.append(result)
             continue
+
+        if event_policy.processing_path is not ProcessingPath.PA_SC_FACTOR_GATE:
+            raise PipelineInputError(
+                f"Unsupported corporate action event={event.event_id} "
+                f"type={event.event_type}: evidence-only taxonomy path"
+            )
 
         handled_by_tsetmc_factor = False
         for kind, method, target in (
