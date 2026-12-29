@@ -218,6 +218,7 @@ def main() -> int:
     args.output_root.mkdir(parents=True, exist_ok=True)
 
     rounds = []
+    retryable_stall_rounds = 0
     progress = inspect_progress(symbols, args.output_root, args.run_id)
     for round_no in range(1, args.max_rounds + 1):
         if progress["status"] != "CODAL_ACQUISITION_INCOMPLETE":
@@ -248,8 +249,12 @@ def main() -> int:
         })
         if progress["status"] == "CODAL_ACQUISITION_BLOCKED":
             break
-        if progress["completed_query_count"] == before and result.returncode != 0:
+        if progress["completed_query_count"] == before:
+            if progress["retryable_count"] and retryable_stall_rounds < 2:
+                retryable_stall_rounds += 1
+                continue
             break
+        retryable_stall_rounds = 0
 
     evidence_index = build_evidence_index(symbols, args.output_root, args.run_id)
     args.evidence_index_json.parent.mkdir(parents=True, exist_ok=True)
