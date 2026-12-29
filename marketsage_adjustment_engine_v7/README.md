@@ -18,7 +18,7 @@ The V7.2 cashflow gate separately approves a CODAL/issuer-evidenced cash dividen
 
 V7.2 currently supports only positive per-share cash dividends paid to the investor. Rights subscriptions, taxes, withholding, multiple payment tranches, foreign-currency conversion and non-cash distributions remain unsupported and must stay unapproved.
 
-The cashflow gate does not yet calculate a Total Return index. A return calculation must first establish that the adjusted-price factors exclude cash-dividend effects; otherwise adding approved dividends could double count the same event. Until that basis is explicitly enforced, Total Return remains NOT_COMPUTED.
+The V7.2 pipeline builds a research-only Total Return index when at least one approved cash dividend is present. It reinvests each dividend at the entitlement (ex-date) close, normalizes per-share cash amounts by later approved non-dividend price factors, and rejects a cashflow event if the same event is already represented by a price factor. The index is not emitted when no approved cashflows exist. The legacy adjusted-close-only script is disabled because it could not calculate Total Return.
 
 ## Explicit limitations
 
