@@ -131,3 +131,17 @@ def test_approved_cashflow_contract_rejects_payment_before_entitlement():
             instrument_hash="a" * 64, observation_id="OBS",
             evidence_ids=("E",), evidence_hashes=("b" * 64,),
         )
+
+
+
+def test_gate_rejects_unspecified_or_non_rial_per_share_units():
+    event, observation, records, evidence = _case()
+    changed = list(records)
+    cashflow = changed[-1]
+    from dataclasses import replace
+    changed[-1] = replace(cashflow, payload={
+        **dict(cashflow.payload), "amount_unit": "TOMAN_PER_SHARE",
+    })
+    result = EvidenceGate().approve_cashflow(event, observation, changed, evidence)
+    assert result.approved is False
+    assert "UNSUPPORTED_CASHFLOW_AMOUNT_UNIT" in result.reasons
