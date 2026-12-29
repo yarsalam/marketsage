@@ -96,7 +96,7 @@ def test_publish_rejects_mutated_artifact(tmp_path):
     run(SimpleNamespace(bundle=str(bundle), raw_csv=str(raw), output_dir=str(workspace),
                         symbol="فولاد", ins_code="46348559193224090"))
     with (workspace / "adjusted-series.csv").open("a", encoding="utf-8") as stream:
-        stream.write("tampered\\n")
+        stream.write("tampered\n")
     with pytest.raises(PipelineInputError, match="hash mismatch"):
         publish(SimpleNamespace(input_dir=str(workspace), output_dir=str(tmp_path / "published")))
 
@@ -180,10 +180,10 @@ def test_v7_pipeline_publishes_total_return_only_from_approved_cashflows(tmp_pat
     bundle.write_text(json.dumps(cash_dividend_bundle_data(), ensure_ascii=False), encoding="utf-8")
     raw = tmp_path / "cashflow-raw.csv"
     raw.write_text(
-        "date,open,high,low,close,final_price,volume,value,trades\\n"
-        "2024-01-02,100,101,99,100,100,10,1000,1\\n"
-        "2024-01-03,95,96,94,95,95,11,1100,1\\n"
-        "2024-01-04,96,97,95,96,96,12,1200,1\\n",
+        "date,open,high,low,close,final_price,volume,value,trades\n"
+        "2024-01-02,100,101,99,100,100,10,1000,1\n"
+        "2024-01-03,95,96,94,95,95,11,1100,1\n"
+        "2024-01-04,96,97,95,96,96,12,1200,1\n",
         encoding="utf-8",
     )
     workspace = tmp_path / "cashflow-workspace"
