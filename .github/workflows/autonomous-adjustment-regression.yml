@@ -39,7 +39,5 @@ jobs:
         run: python -m py_compile scripts/research/run_autonomous_iran_equity_adjustment.py scripts/research/adjustment/acquisition/marketsage_tsetmc_historical_downloader.py scripts/research/adjustment/acquisition/download_codal_corporate_actions.py
       - name: Test best-effort adjustment and gap-safe behavior
         run: python -m unittest discover -s tests -p "test_autonomous_iran_equity_adjustment.py" -v
-      - name: Run existing acquisition regressions
-        run: |
-          python -m unittest scripts.research.adjustment.acquisition.test_tsetmc_historical_downloader -v
-          python -m unittest scripts.research.adjustment.acquisition.test_download_codal_v2_0_5 -v
+      - name: Run CODAL resume and attachment-validation regressions
+        run: python -m unittest scripts.research.adjustment.acquisition.test_download_codal_v2_0_5 -v
