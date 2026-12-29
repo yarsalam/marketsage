@@ -211,6 +211,8 @@ def run(args) -> int:
             "decision_id": x.approved_output.decision_id,
             "observation_id": x.approved_output.observation_id,
             "amount_per_share": str(x.approved_output.amount_per_share),
+            "amount_unit": x.approved_output.amount_unit,
+            "amount_basis": x.approved_output.amount_basis,
             "currency": x.approved_output.currency,
             "direction": x.approved_output.direction,
             "entitlement_date": x.approved_output.entitlement_date.isoformat(),
