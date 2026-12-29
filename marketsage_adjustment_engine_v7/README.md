@@ -42,3 +42,25 @@ Run:
 
     python3 -m unittest tests.test_v7_contracts -v
     python3 -m compileall -q marketsage_adjustment_engine_v7
+
+
+## V7.3 capital-increase mechanics review
+
+V7.3 adds a separate evidence gate for the documented funding composition of a
+`CAPITAL_INCREASE`. The review accepts individually evidenced components from
+cash contribution, receivables, retained earnings, reserves, revaluation
+surplus, share premium or other documented sources. Component amounts must be
+positive, denominated in IRR, and reconcile exactly to the declared total
+increase. More than one source is represented as `MIXED`; the system does not
+infer a mixed classification from a price ratio.
+
+Every component must cite evidence IDs covered by the manually verified
+`CAPITAL_INCREASE_MECHANICS` decision. The event classification, source link,
+and evidence quality decisions remain separately required. The output preserves
+instrument identity, source observation, decision ID and evidence hashes.
+
+This review output is a research evidence artifact only. It does not establish
+legal validity, calculate paid/free entitlement ratios, approve PA/SC factors,
+or determine an adjustment factor. Integration as a mandatory prerequisite to
+the V7 factor pipeline is a separate follow-up; until then, existing factor
+approvals must not be interpreted as a complete funding-mechanics review.
