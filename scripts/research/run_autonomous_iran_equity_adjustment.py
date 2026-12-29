@@ -352,8 +352,14 @@ def main() -> int:
     elif not a1_path.is_file():
         report["gaps"].append({"source": "TSETMC_A1", "gap": "A1_UNAVAILABLE"})
 
+    try:
+        feed_event_dates = sorted({event_date(x) for x in pa_rows} | {event_date(x) for x in sc_rows})
+    except Exception as exc:
+        feed_event_dates = []
+        report["gaps"].append({"source": "TSETMC_EVENTS", "gap": "EVENT_DATE_PARSE_FAILED",
+                               "detail": f"{type(exc).__name__}: {exc}"})
     event_count = int(report["adjustment"].get("feed_based", {}).get(
-        "unique_event_dates", len({event_date(x) for x in pa_rows} | {event_date(x) for x in sc_rows})
+        "unique_event_dates", len(feed_event_dates)
     ))
     codal_root = args.output_root.resolve() / "codal_archive"
     if not args.skip_codal:
@@ -375,7 +381,7 @@ def main() -> int:
         report["gaps"].append({
             "source": "CODAL_EVENT_CLASSIFICATION",
             "gap": "EVENT_TO_DOCUMENT_RECONCILIATION_REQUIRED",
-            "event_dates": sorted(set(event_date(x) for x in pa_rows) | set(event_date(x) for x in sc_rows)),
+            "event_dates": feed_event_dates,
             "detail": "Raw CODAL letters are downloaded and indexed, but no document is auto-accepted as the legal explanation of an event without identity/date/content reconciliation.",
         })
     if not report["provider_runs"].get("codal", {}).get("letters"):
