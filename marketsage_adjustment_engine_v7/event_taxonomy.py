@@ -32,6 +32,7 @@ class ProcessingPath(str, Enum):
     CASHFLOW_GATE = "CASHFLOW_GATE"
     PA_SC_FACTOR_GATE = "PA_SC_FACTOR_GATE"
     EVIDENCE_ONLY_UNSUPPORTED = "EVIDENCE_ONLY_UNSUPPORTED"
+    EVIDENCE_REVIEW_GATE = "EVIDENCE_REVIEW_GATE"
 
 
 @dataclass(frozen=True, slots=True)
@@ -52,6 +53,16 @@ _POLICIES = {
         ProcessingPath.PA_SC_FACTOR_GATE,
         "PA/SC factors remain research-only and require separate manual approvals; "
         "paid/free/mixed legal-economic classification is not inferred.",
+    ),
+    CorporateActionType.RIGHTS_ISSUE: EventTypePolicy(
+        CorporateActionType.RIGHTS_ISSUE,
+        ProcessingPath.EVIDENCE_REVIEW_GATE,
+        "Reviewed rights/subscription terms are captured as evidence only; no factor is approved.",
+    ),
+    CorporateActionType.RIGHTS_SUBSCRIPTION: EventTypePolicy(
+        CorporateActionType.RIGHTS_SUBSCRIPTION,
+        ProcessingPath.EVIDENCE_REVIEW_GATE,
+        "Reviewed rights/subscription terms are captured as evidence only; no factor is approved.",
     ),
 }
 
