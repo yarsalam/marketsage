@@ -12,6 +12,14 @@ Decision supersession is validated for duplicate IDs, unknown targets, cross-sub
 
 Approved factor outputs retain event ID, instrument identity hash, exact source observation ID, approved first affected session, evidence hashes, decision ID and policy version. Raw provider tuples do not directly enter calculation engines.
 
+## V7.2 cashflow evidence gate
+
+The V7.2 cashflow gate separately approves a CODAL/issuer-evidenced cash dividend. It requires manually verified event classification, source link, evidence quality and CASHFLOW decisions, plus exactly one typed EX_DATE and PAYMENT_DATE. The approved output carries the instrument hash, source observation, decision ID and evidence hashes. PA and SC observations cannot be used as substitutes for cashflow evidence.
+
+V7.2 currently supports only positive per-share cash dividends paid to the investor. Rights subscriptions, taxes, withholding, multiple payment tranches, foreign-currency conversion and non-cash distributions remain unsupported and must stay unapproved.
+
+The cashflow gate does not yet calculate a Total Return index. A return calculation must first establish that the adjusted-price factors exclude cash-dividend effects; otherwise adding approved dividends could double count the same event. Until that basis is explicitly enforced, Total Return remains NOT_COMPUTED.
+
 ## Explicit limitations
 
 - The gate does not establish authenticity of the human reviewer or legal authenticity of a document; SHA-256 establishes byte identity/integrity only.
