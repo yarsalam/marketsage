@@ -103,7 +103,7 @@ def test_evidence_index_preserves_codal_metadata_and_file_validation(tmp_path):
         "PublishDate": "20261201",
         "_marketSage": {"query_hits": ["category-7-capital-increase"]},
     }
-    (run_dir / "letters.jsonl").write_text(json.dumps(letter) + "\\n", encoding="utf-8")
+    (run_dir / "letters.jsonl").write_text(json.dumps(letter) + "\n", encoding="utf-8")
     (letter_dir / "metadata.json").write_text(json.dumps(letter), encoding="utf-8")
     (letter_dir / "download_manifest.json").write_text(json.dumps({
         "files": [{
