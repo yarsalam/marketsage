@@ -237,6 +237,10 @@ def acquire_symbol(row: dict, raw_root: Path, timeout: int, retries: int, pace: 
 
 
 def derive_row(candidate: dict, bodies: dict, as_of: date) -> dict:
+    required = {"A0", "A1", "DAILY", "PA", "SC", "IDENTITY", "INFO"}
+    missing = sorted(required - set(bodies))
+    if missing:
+        raise CaptureError(f"required source responses missing: {missing}")
     a0 = bodies.get("A0") or []
     a1 = bodies.get("A1") or []
     daily = bodies.get("DAILY") or []
