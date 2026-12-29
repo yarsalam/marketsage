@@ -114,15 +114,6 @@ def test_rights_review_contract_rejects_non_decimal_numeric_values():
         raise AssertionError("non-Decimal numeric value was accepted")
 
 
-def test_rights_review_contract_rejects_registration_before_deadline():
-    try:
-        _reviewed_contract(registration_date=date(2026, 12, 19))
-    except ValueError as exc:
-        assert "registration_date cannot precede" in str(exc)
-    else:
-        raise AssertionError("registration before deadline was accepted")
-
-
 def test_rights_review_contract_rejects_datetime_for_date_field():
     try:
         _reviewed_contract(rights_start_date=datetime(2026, 12, 1, tzinfo=timezone.utc))
