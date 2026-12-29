@@ -75,6 +75,22 @@ class AutonomousFeedAdjustmentTests(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "Duplicate TSETMC PA"):
                 MODULE.build_feed_adjustment(self.rows, pa, [], Path(tmp))
 
+    def test_a1_validation_reports_daily_price_and_volume_reconciliation(self):
+        pa = [{"dEven": 20200102, "pClosingNotAdjusted": 100, "pClosing": 50}]
+        a1 = [
+            {"date": "20200101", "open": 50, "high": 55, "low": 45, "last": 50.5, "volume": 100, "close": 50},
+            {"date": "20200102", "open": 50, "high": 55, "low": 45, "last": 51, "volume": 100, "close": 50},
+            {"date": "20200103", "open": 60, "high": 66, "low": 54, "last": 61, "volume": 100, "close": 60},
+        ]
+        with tempfile.TemporaryDirectory() as tmp:
+            out = Path(tmp)
+            MODULE.build_feed_adjustment(self.rows, pa, [], out)
+            result = MODULE.validate_against_a1(out / "provisional_adjusted_ohlcv.csv", a1, out)
+            self.assertEqual(result["compared_rows"], 3)
+            self.assertEqual(result["nearest_integer_matches"]["close"], 3)
+            self.assertEqual(result["raw_volume_exact_match_count"], 3)
+            self.assertTrue((out / "a1_validation_daily.csv").is_file())
+
     def test_chart_parser_rejects_duplicate_or_unsorted_dates(self):
         with tempfile.TemporaryDirectory() as tmp:
             path = Path(tmp) / "chart.txt"
