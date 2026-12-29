@@ -4,6 +4,7 @@ import pytest
 
 from scripts.research.adjustment.acquisition.capture_pilot_snapshot import (
     CaptureError, jalali_to_gregorian, parse_last_day, parse_chart, derive_row,
+    selection_eligible,
 )
 
 
@@ -88,3 +89,14 @@ def test_live_nested_subsector_matches_catalog_sector_code():
     }, date(2026, 12, 27))
     assert row["sector_code"] == "2710"
     assert row["market_cap"] == 800000000000000
+
+
+def test_partial_capture_is_eligible_only_at_minimum_verified_row_count():
+    assert selection_eligible(60, 60) is True
+    assert selection_eligible(59, 60) is False
+    assert selection_eligible(645, 60) is True
+
+
+def test_partial_capture_threshold_cannot_be_lowered_below_pilot_size():
+    with pytest.raises(ValueError, match="at least 60"):
+        selection_eligible(59, 59)
