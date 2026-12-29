@@ -1,0 +1,391 @@
+#!/usr/bin/env python3
+"""Capture one resumable, evidence-preserving TSETMC/CODAL pilot snapshot.
+
+This tool acquires raw responses and emits a metrics CSV for the fail-closed
+pilot selector. It does not approve identity, reconcile legal events, or
+calculate adjusted prices. Missing/unrecognized provider fields remain blank.
+"""
+from __future__ import annotations
+
+import argparse
+import csv
+import hashlib
+import json
+import re
+import time
+from datetime import date, datetime, timedelta, timezone
+from pathlib import Path
+from urllib.error import HTTPError, URLError
+from urllib.request import Request, urlopen
+
+CDN = "https://cdn.tsetmc.com/api"
+MEMBERS = "https://members.tsetmc.com/tsev2/chart/data/Financial.aspx"
+LAST_DAY = "https://service.tsetmc.com/tsev2/data/TseClient2.aspx?t=LastPossibleDeven"
+HEADERS = {
+    "User-Agent": "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 Chrome/120 Safari/537.36",
+    "Referer": "https://www.tsetmc.com/",
+    "Accept": "application/json,text/plain,*/*",
+    "Accept-Encoding": "identity",
+    "Connection": "close",
+}
+FIELDS = [
+    "as_of_date", "symbol", "slug", "ins_code", "isin", "company_name",
+    "sector_code", "avg_daily_turnover_20d", "market_cap",
+    "trading_days_20d", "positive_volume_days_20d", "corporate_action_count",
+    "corporate_action_types", "data_gap_days", "unresolved_event_count",
+    "source_coverage", "last_trade_date", "instrument_status",
+]
+
+
+class CaptureError(RuntimeError):
+    pass
+
+
+def sha(data: bytes) -> str:
+    return hashlib.sha256(data).hexdigest()
+
+
+def atomic_json(path: Path, obj: object) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    tmp = path.with_suffix(path.suffix + ".tmp")
+    tmp.write_text(json.dumps(obj, ensure_ascii=False, indent=2, sort_keys=True) + "\n", encoding="utf-8")
+    tmp.replace(path)
+
+
+def jalali_to_gregorian(jy: int, jm: int, jd: int) -> date:
+    jy += 1595
+    days = -355668 + 365 * jy + (jy // 33) * 8 + ((jy % 33 + 3) // 4) + jd
+    if jm < 7:
+        days += (jm - 1) * 31
+    else:
+        days += 186 + (jm - 7) * 30
+    gy = 400 * (days // 146097)
+    days %= 146097
+    if days > 36524:
+        gy += 100 * ((days - 1) // 36524)
+        days = (days - 1) % 36524
+        if days >= 365:
+            days += 1
+    gy += 4 * (days // 1461)
+    days %= 1461
+    if days > 365:
+        gy += (days - 1) // 365
+        days = (days - 1) % 365
+    gd = days + 1
+    leap = gy % 4 == 0 and (gy % 100 != 0 or gy % 400 == 0)
+    month_days = [31, 29 if leap else 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31]
+    gm = 1
+    while gm <= 12 and gd > month_days[gm - 1]:
+        gd -= month_days[gm - 1]
+        gm += 1
+    return date(gy, gm, gd)
+
+
+def parse_last_day(text: str) -> date:
+    tokens = re.findall(r"(?<!\d)(1[34]\d{6})(?!\d)", text)
+    if not tokens:
+        raise CaptureError("LastPossibleDeven did not contain a Jalali YYYYMMDD date")
+    candidates = []
+    for token in tokens:
+        try:
+            candidates.append(jalali_to_gregorian(int(token[:4]), int(token[4:6]), int(token[6:])))
+        except (ValueError, OverflowError):
+            continue
+    if not candidates:
+        raise CaptureError("LastPossibleDeven date tokens were invalid")
+    return max(candidates)
+
+
+def request(url: str, timeout: int, retries: int, pace: float) -> bytes:
+    last = ""
+    for attempt in range(retries + 1):
+        try:
+            req = Request(url, headers=HEADERS, method="GET")
+            with urlopen(req, timeout=timeout) as response:
+                status = int(getattr(response, "status", 200))
+                body = response.read()
+            if status != 200:
+                raise CaptureError(f"HTTP {status}: {url}")
+            if pace:
+                time.sleep(pace)
+            return body
+        except HTTPError as exc:
+            last = f"HTTP {exc.code}: {exc.reason}"
+            if exc.code not in (429, 500, 502, 503, 504) or attempt >= retries:
+                break
+            retry = exc.headers.get("Retry-After") if exc.headers else None
+            try:
+                delay = min(60.0, float(retry)) if retry else min(15.0, 2 ** attempt)
+            except ValueError:
+                delay = min(15.0, 2 ** attempt)
+            time.sleep(delay)
+        except (URLError, TimeoutError, OSError) as exc:
+            last = f"{type(exc).__name__}: {exc}"
+            if attempt >= retries:
+                break
+            time.sleep(min(15.0, 2 ** attempt))
+    raise CaptureError(f"request failed: {last}; {url}")
+
+
+def unwrap_json(raw: bytes, key: str, expected: type):
+    obj = json.loads(raw.decode("utf-8-sig"))
+    if not isinstance(obj, dict) or key not in obj or not isinstance(obj[key], expected):
+        raise CaptureError(f"unexpected {key} response envelope")
+    return obj[key]
+
+
+def parse_chart(raw: bytes) -> list[dict]:
+    text = raw.decode("utf-8-sig").strip()
+    if not text or "<html" in text[:500].lower():
+        raise CaptureError("chart response is empty or HTML")
+    result = []
+    for item in text.replace("\r", "").replace("\n", "").split(";"):
+        if not item.strip():
+            continue
+        parts = [x.strip() for x in item.split(",")]
+        if len(parts) != 7 or not re.fullmatch(r"\d{8}", parts[0]):
+            raise CaptureError("unexpected A0/A1 chart row")
+        d = datetime.strptime(parts[0], "%Y%m%d").date()
+        vals = [int(x) for x in parts[1:]]
+        result.append({"date": d, "high": vals[0], "low": vals[1], "open": vals[2],
+                       "last": vals[3], "volume": vals[4], "close": vals[5]})
+    dates = [x["date"] for x in result]
+    if not result or dates != sorted(dates) or len(dates) != len(set(dates)):
+        raise CaptureError("A0/A1 chart dates empty, duplicate or unordered")
+    return result
+
+
+def first_value(obj: dict, names: tuple[str, ...]):
+    for name in names:
+        value = obj.get(name)
+        if value not in (None, ""):
+            return value
+    return None
+
+
+def numeric(value):
+    if value is None or isinstance(value, bool):
+        return None
+    try:
+        n = float(value)
+        return n if n >= 0 and n < float("inf") else None
+    except (TypeError, ValueError):
+        return None
+
+
+def load_catalog(path: Path) -> list[dict]:
+    with path.open("r", encoding="utf-8-sig", newline="") as stream:
+        reader = csv.DictReader(stream)
+        required = {"symbol", "slug", "ins_code", "isin", "company_name", "sector_code"}
+        if not reader.fieldnames or not required.issubset(reader.fieldnames):
+            raise CaptureError(f"candidate catalog missing columns: {sorted(required - set(reader.fieldnames or []))}")
+        rows = list(reader)
+    if not rows:
+        raise CaptureError("candidate catalog is empty")
+    codes = [x["ins_code"] for x in rows]
+    if len(codes) != len(set(codes)):
+        raise CaptureError("candidate catalog contains duplicate ins_code")
+    return rows
+
+
+def endpoint_urls(code: str, symbol: str) -> dict[str, str]:
+    from urllib.parse import quote
+    return {
+        "A0": f"{MEMBERS}?i={code}&t=ph&a=0",
+        "A1": f"{MEMBERS}?i={code}&t=ph&a=1",
+        "DAILY": f"{CDN}/ClosingPrice/GetClosingPriceDailyList/{code}/0",
+        "PA": f"{CDN}/ClosingPrice/GetPriceAdjustList/{code}",
+        "SC": f"{CDN}/Instrument/GetInstrumentShareChange/{code}",
+        "IDENTITY": f"{CDN}/Instrument/GetInstrumentIdentity/{code}",
+        "INFO": f"{CDN}/Instrument/GetInstrumentInfo/{code}",
+        "CODAL": f"{CDN}/Codal/GetPreparedDataByInsCode/100/{code}",
+    }
+
+
+def acquire_symbol(row: dict, raw_root: Path, timeout: int, retries: int, pace: float):
+    code = row["ins_code"]
+    folder = raw_root / row["slug"]
+    folder.mkdir(parents=True, exist_ok=True)
+    bodies, coverage, errors = {}, [], []
+    expected = {
+        "A0": None, "A1": None, "DAILY": ("closingPriceDaily", list),
+        "PA": ("priceAdjust", list), "SC": ("instrumentShareChange", list),
+        "IDENTITY": ("instrumentIdentity", dict), "INFO": ("instrumentInfo", dict),
+        "CODAL": ("preparedData", list),
+    }
+    for name, url in endpoint_urls(code, row["symbol"]).items():
+        target = folder / f"{name.lower()}.response"
+        try:
+            if target.exists():
+                raw = target.read_bytes()
+            else:
+                raw = request(url, timeout, retries, pace)
+                tmp = target.with_suffix(".tmp")
+                tmp.write_bytes(raw)
+                tmp.replace(target)
+            if name in ("A0", "A1"):
+                parsed = parse_chart(raw)
+            else:
+                key, typ = expected[name]
+                parsed = unwrap_json(raw, key, typ)
+            bodies[name] = parsed
+            coverage.append(name if name in {"A0", "A1", "DAILY", "PA", "SC"} else
+                            "CODAL" if name == "CODAL" else None)
+        except Exception as exc:
+            errors.append(f"{name}: {type(exc).__name__}: {exc}")
+    return bodies, sorted({x for x in coverage if x}), errors
+
+
+def derive_row(candidate: dict, bodies: dict, as_of: date) -> dict:
+    a0 = bodies.get("A0") or []
+    a1 = bodies.get("A1") or []
+    daily = bodies.get("DAILY") or []
+    pa = bodies.get("PA") or []
+    sc = bodies.get("SC") or []
+    identity = bodies.get("IDENTITY") or {}
+    info = bodies.get("INFO") or {}
+    codal = bodies.get("CODAL") or []
+
+    # Verify provider identity when fields are supplied; absence is a QA gap.
+    provider_isin = first_value(identity, ("cIsin", "cisin", "ISIN"))
+    provider_code = first_value(identity, ("insCode", "inscode", "InsCode"))
+    if provider_isin and str(provider_isin).strip() != candidate["isin"]:
+        raise CaptureError("TSETMC identity ISIN mismatch")
+    if provider_code and str(provider_code).strip() != candidate["ins_code"]:
+        raise CaptureError("TSETMC identity insCode mismatch")
+    if not provider_isin or not provider_code:
+        raise CaptureError("TSETMC identity response lacks explicit ISIN/insCode verification")
+    if not a0 or not a1:
+        raise CaptureError("A0/A1 history missing")
+    last_trade = a0[-1]["date"]
+    if last_trade > as_of:
+        raise CaptureError("A0 last trade date exceeds market snapshot date")
+    recent_a0 = [x for x in a0 if x["date"] <= as_of][-20:]
+    if not recent_a0:
+        raise CaptureError("no recent A0 observations")
+    if len(recent_a0) != 20:
+        raise CaptureError(f"only {len(recent_a0)} observations available in trailing 20-session window")
+
+    # Daily-list date/turnover extraction is schema-checked; do not infer value
+    # from close*volume. TSETMC dates are Jalali YYYYMMDD.
+    daily_by_date = {}
+    for item in daily:
+        raw_date = first_value(item, ("dEven", "deven", "DEven"))
+        value = numeric(first_value(item, ("qTotCap", "qTotCap5J", "totalValue", "tval")))
+        if raw_date is None:
+            continue
+        token = str(raw_date).zfill(8)
+        if not re.fullmatch(r"1[34]\d{6}", token):
+            continue
+        try:
+            gdate = jalali_to_gregorian(int(token[:4]), int(token[4:6]), int(token[6:]))
+        except ValueError:
+            continue
+        daily_by_date[gdate] = value
+
+    matched = [daily_by_date.get(x["date"]) for x in recent_a0]
+    if any(v is None for v in matched):
+        avg_turnover = ""
+        data_gap = sum(v is None for v in matched)
+    else:
+        avg_turnover = sum(matched) / len(matched)
+        data_gap = 0
+
+    z_titad = numeric(first_value(info, ("zTitad", "ztitad", "totalShares", "shareCount")))
+    last_close = numeric(a0[-1]["close"])
+    market_cap = z_titad * last_close if z_titad and last_close else ""
+
+    action_types = []
+    if pa:
+        action_types.append("PA")
+    if sc:
+        action_types.append("SC")
+    unresolved = len(pa) + len(sc)  # No automatic legal-event/CODAL linkage is claimed.
+    active = last_trade >= as_of - timedelta(days=20) and any(x["volume"] > 0 for x in recent_a0)
+    coverage = set()
+    for name in ("A0", "A1", "DAILY", "PA", "SC"):
+        if name in bodies:
+            coverage.add(name)
+    if "CODAL" in bodies:
+        coverage.add("CODAL")
+    return {
+        "as_of_date": as_of.isoformat(), "symbol": candidate["symbol"], "slug": candidate["slug"],
+        "ins_code": candidate["ins_code"], "isin": candidate["isin"],
+        "company_name": candidate["company_name"], "sector_code": candidate["sector_code"],
+        "avg_daily_turnover_20d": avg_turnover, "market_cap": market_cap,
+        "trading_days_20d": len(recent_a0),
+        "positive_volume_days_20d": sum(x["volume"] > 0 for x in recent_a0),
+        "corporate_action_count": len(pa) + len(sc),
+        "corporate_action_types": "|".join(action_types),
+        "data_gap_days": data_gap, "unresolved_event_count": unresolved,
+        "source_coverage": "|".join(sorted(coverage)),
+        "last_trade_date": last_trade.isoformat(),
+        "instrument_status": "A" if active else "I",
+        "_codal_records_observed": len(codal),
+        "_a0_a1_rows_equal": len(a0) == len(a1) and
+            [x["date"] for x in a0] == [x["date"] for x in a1],
+        "_identity_verified": True,
+    }
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--catalog", type=Path, required=True)
+    parser.add_argument("--output-dir", type=Path, required=True)
+    parser.add_argument("--limit", type=int, default=0, help="0 captures all candidates")
+    parser.add_argument("--pace", type=float, default=0.25)
+    parser.add_argument("--timeout", type=int, default=30)
+    parser.add_argument("--retries", type=int, default=2)
+    args = parser.parse_args()
+    out = args.output_dir.resolve()
+    out.mkdir(parents=True, exist_ok=True)
+    rows = load_catalog(args.catalog)
+    if args.limit:
+        rows = rows[:args.limit]
+
+    # The market date is sourced once and shared across all rows.
+    last_raw = request(LAST_DAY, args.timeout, args.retries, args.pace)
+    as_of = parse_last_day(last_raw.decode("utf-8-sig", errors="replace"))
+    (out / "raw").mkdir(exist_ok=True)
+    manifest_path = out / "capture_manifest.json"
+    manifest = {"schema": "marketsage.pilot.snapshot.capture.v1", "as_of_date": as_of.isoformat(),
+                "started_at_utc": datetime.now(timezone.utc).isoformat(),
+                "catalog_sha256": sha(args.catalog.read_bytes()), "candidate_count": len(rows),
+                "completed": [], "blocked": {}, "production_approved": False}
+    if manifest_path.exists():
+        previous = json.loads(manifest_path.read_text(encoding="utf-8"))
+        if previous.get("catalog_sha256") != manifest["catalog_sha256"] or previous.get("as_of_date") != manifest["as_of_date"]:
+            raise CaptureError("existing capture belongs to a different catalog or market date")
+        manifest = previous
+
+    output_rows = []
+    for index, candidate in enumerate(rows, 1):
+        try:
+            bodies, coverage, errors = acquire_symbol(candidate, out / "raw", args.timeout, args.retries, args.pace)
+            derived = derive_row(candidate, bodies, as_of)
+            derived["_capture_errors"] = errors
+            output_rows.append(derived)
+            manifest["completed"].append(candidate["slug"])
+            if errors:
+                manifest["blocked"][candidate["slug"]] = errors
+        except Exception as exc:
+            manifest["blocked"][candidate["slug"]] = [f"{type(exc).__name__}: {exc}"]
+        atomic_json(manifest_path, manifest)
+        print(f"[{index}/{len(rows)}] {candidate['symbol']} {'OK' if candidate['slug'] in manifest['completed'] else 'BLOCKED'}", flush=True)
+
+    csv_path = out / "pilot_snapshot_metrics.csv"
+    with csv_path.open("w", encoding="utf-8-sig", newline="") as stream:
+        writer = csv.DictWriter(stream, fieldnames=FIELDS, lineterminator="\n")
+        writer.writeheader()
+        for row in output_rows:
+            writer.writerow({key: row.get(key, "") for key in FIELDS})
+    manifest["finished_at_utc"] = datetime.now(timezone.utc).isoformat()
+    manifest["metrics_rows"] = len(output_rows)
+    manifest["status"] = "CAPTURE_COMPLETE_WITH_BLOCKERS" if manifest["blocked"] else "CAPTURE_COMPLETE"
+    atomic_json(manifest_path, manifest)
+    print(json.dumps({k: manifest[k] for k in ("status", "as_of_date", "candidate_count", "metrics_rows", "blocked")}, ensure_ascii=False, indent=2))
+    return 0 if not manifest["blocked"] else 2
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
