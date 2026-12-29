@@ -78,6 +78,10 @@ jobs:
             --symbols-csv "$RUNNER_TEMP/pilot-60-snapshot/pilot_60_codal_symbols.csv" \
             --summary-json "$RUNNER_TEMP/pilot-60-snapshot/pilot_60_codal_summary.json"
 
+      - name: Ensure optional pilot evidence artifact directory exists
+        if: always()
+        run: mkdir -p "$RUNNER_TEMP/pilot-60-codal"
+
       - name: Download live TSETMC data and run research-only adjustment replay
         run: |
           python scripts/research/adjustment/audit/run_foolad_live_replay.py \
