@@ -102,6 +102,9 @@ def build_report(selection: dict, capture: dict, metrics: dict[str, dict],
         missing_sources = sorted(REQUIRED_TSETMC_SOURCES - coverage)
         if missing_sources:
             gaps.append("TSETMC_SOURCES_MISSING_OR_UNVERIFIED:" + ",".join(missing_sources))
+        missing_raw_records = sorted(REQUIRED_TSETMC_SOURCES - set(source_records))
+        if missing_raw_records:
+            gaps.append("TSETMC_RAW_SOURCE_RECORDS_MISSING:" + ",".join(missing_raw_records))
 
         source_integrity_failures = []
         for source_name in sorted(REQUIRED_TSETMC_SOURCES & set(source_records)):
@@ -119,7 +122,7 @@ def build_report(selection: dict, capture: dict, metrics: dict[str, dict],
 
         letters = letters_by_symbol[symbol]
         file_records = files_by_symbol[symbol]
-        verified_downloads = []
+        hash_verified_downloads = []
         failed_downloads = []
         for record in file_records:
             path_value = record.get("path")
@@ -130,10 +133,10 @@ def build_report(selection: dict, capture: dict, metrics: dict[str, dict],
                 and sha256_file(path) == record.get("sha256")
             )
             if valid:
-                verified_downloads.append(record)
+                hash_verified_downloads.append(record)
             else:
                 failed_downloads.append(record)
-        if letters and not verified_downloads:
+        if letters and not hash_verified_downloads:
             gaps.append("CODAL_LETTERS_WITHOUT_VERIFIED_DOWNLOADS")
         elif failed_downloads:
             gaps.append("CODAL_DOWNLOAD_OR_VALIDATION_GAPS")
@@ -154,7 +157,7 @@ def build_report(selection: dict, capture: dict, metrics: dict[str, dict],
             "codal_discovery_complete": symbol in codal_complete,
             "codal_letter_count": len(letters),
             "codal_file_record_count": len(file_records),
-            "codal_verified_download_count": len(verified_downloads),
+            "codal_hash_verified_download_count": len(hash_verified_downloads),
             "codal_unverified_or_failed_download_count": len(failed_downloads),
             "gaps": gaps,
             "status": status,
@@ -198,19 +201,28 @@ def main() -> int:
     parser.add_argument("--codal-index", type=Path, required=True)
     parser.add_argument("--output-json", type=Path, required=True)
     args = parser.parse_args()
-    inputs = {
+    required_inputs = {
         "selection": args.selection, "capture_manifest": args.capture_manifest,
-        "metrics_csv": args.metrics_csv, "codal_summary": args.codal_summary,
-        "codal_index": args.codal_index,
+        "metrics_csv": args.metrics_csv,
     }
-    for name, path in inputs.items():
+    for name, path in required_inputs.items():
         if not path.is_file():
             raise SystemExit(f"required input missing: {name}={path}")
+    codal_summary = (
+        read_json(args.codal_summary) if args.codal_summary.is_file()
+        else {"status": "CODAL_ACQUISITION_NOT_AVAILABLE", "complete_symbols": [],
+              "incomplete_symbols": [], "failures": []}
+    )
+    codal_index = (
+        read_json(args.codal_index) if args.codal_index.is_file()
+        else {"letters": [], "files": []}
+    )
+    input_hashes = {name: sha256_file(path) for name, path in required_inputs.items()}
+    input_hashes["codal_summary"] = sha256_file(args.codal_summary) if args.codal_summary.is_file() else None
+    input_hashes["codal_index"] = sha256_file(args.codal_index) if args.codal_index.is_file() else None
     report = build_report(
         read_json(args.selection), read_json(args.capture_manifest),
-        load_metrics(args.metrics_csv), read_json(args.codal_summary),
-        read_json(args.codal_index),
-        {name: sha256_file(path) for name, path in inputs.items()},
+        load_metrics(args.metrics_csv), codal_summary, codal_index, input_hashes,
     )
     args.output_json.parent.mkdir(parents=True, exist_ok=True)
     args.output_json.write_text(
