@@ -1,0 +1,45 @@
+name: Autonomous Iranian equity acquisition regression
+
+on:
+  push:
+    branches: ["research/**"]
+    paths:
+      - "scripts/research/run_autonomous_iran_equity_adjustment.py"
+      - "scripts/research/adjustment/acquisition/marketsage_tsetmc_historical_downloader.py"
+      - "scripts/research/adjustment/acquisition/download_codal_corporate_actions.py"
+      - "tests/test_autonomous_iran_equity_adjustment.py"
+      - ".github/workflows/autonomous-adjustment-regression.yml"
+  pull_request:
+    paths:
+      - "scripts/research/run_autonomous_iran_equity_adjustment.py"
+      - "scripts/research/adjustment/acquisition/marketsage_tsetmc_historical_downloader.py"
+      - "scripts/research/adjustment/acquisition/download_codal_corporate_actions.py"
+      - "tests/test_autonomous_iran_equity_adjustment.py"
+      - ".github/workflows/autonomous-adjustment-regression.yml"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: autonomous-adjustment-regression-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  regression:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.sha }}
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Compile autonomous acquisition runner
+        run: python -m py_compile scripts/research/run_autonomous_iran_equity_adjustment.py scripts/research/adjustment/acquisition/marketsage_tsetmc_historical_downloader.py scripts/research/adjustment/acquisition/download_codal_corporate_actions.py
+      - name: Test best-effort adjustment and gap-safe behavior
+        run: python -m unittest discover -s tests -p "test_autonomous_iran_equity_adjustment.py" -v
+      - name: Run existing acquisition regressions
+        run: |
+          python -m unittest scripts.research.adjustment.acquisition.test_tsetmc_historical_downloader -v
+          python -m unittest scripts.research.adjustment.acquisition.test_download_codal_v2_0_5 -v
