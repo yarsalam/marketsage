@@ -300,3 +300,67 @@ def test_v7_pipeline_blocks_capital_increase_without_mechanics_review(tmp_path):
         run(SimpleNamespace(bundle=str(bundle), raw_csv=str(raw),
                             output_dir=str(tmp_path / "blocked"),
                             symbol="فولاد", ins_code="46348559193224090"))
+
+
+def test_v7_pipeline_reviews_and_publishes_rights_mechanics_as_evidence_only(tmp_path):
+    bundle, raw = create_inputs(tmp_path)
+    data = json.loads(bundle.read_text(encoding="utf-8"))
+    data["evidence"].extend([
+        {"evidence_id": "r-class", "source_kind": "CODAL", "locator": "codal://rights/class",
+         "sha256": "1" * 64, "retrieved_at": "2026-01-01T00:00:00+00:00"},
+        {"evidence_id": "r-source", "source_kind": "CODAL", "locator": "codal://rights/source",
+         "sha256": "2" * 64, "retrieved_at": "2026-01-01T00:00:00+00:00"},
+        {"evidence_id": "r-quality", "source_kind": "CODAL", "locator": "codal://rights/quality",
+         "sha256": "3" * 64, "retrieved_at": "2026-01-01T00:00:00+00:00"},
+        {"evidence_id": "r-terms", "source_kind": "CODAL", "locator": "codal://rights/terms",
+         "sha256": "4" * 64, "retrieved_at": "2026-01-01T00:00:00+00:00"},
+        {"evidence_id": "r-start", "source_kind": "CODAL", "locator": "codal://rights/start",
+         "sha256": "5" * 64, "retrieved_at": "2026-01-01T00:00:00+00:00"},
+        {"evidence_id": "r-end", "source_kind": "CODAL", "locator": "codal://rights/end",
+         "sha256": "6" * 64, "retrieved_at": "2026-01-01T00:00:00+00:00"},
+        {"evidence_id": "r-deadline", "source_kind": "CODAL", "locator": "codal://rights/deadline",
+         "sha256": "7" * 64, "retrieved_at": "2026-01-01T00:00:00+00:00"},
+    ])
+    data["observations"].append({
+        "observation_id": "rights-codal", "source_kind": "CODAL",
+        "provider_date": "2024-01-04", "payload_sha256": "8" * 64,
+        "source_locator": "codal://rights/evt-rights",
+    })
+    data["events"].append({
+        "event_id": "evt-rights", "event_type": "RIGHTS_ISSUE",
+        "source_observation_ids": ["rights-codal"],
+        "typed_dates": [
+            {"value": "2024-02-01", "kind": "RIGHTS_START_DATE", "evidence_ids": ["r-start"]},
+            {"value": "2024-02-10", "kind": "RIGHTS_END_DATE", "evidence_ids": ["r-end"]},
+            {"value": "2024-02-20", "kind": "SUBSCRIPTION_DEADLINE", "evidence_ids": ["r-deadline"]},
+        ],
+    })
+    data["decisions"].extend([
+        {"decision_id": "r-d-class", "subject_id": "evt-rights", "dimension": "EVENT_CLASSIFICATION",
+         "outcome": "MANUALLY_VERIFIED", "actor": "reviewer", "rationale": "classified",
+         "evidence_ids": ["r-class"], "payload": {"event_type": "RIGHTS_ISSUE"}},
+        {"decision_id": "r-d-source", "subject_id": "evt-rights", "dimension": "SOURCE_LINK",
+         "outcome": "MANUALLY_VERIFIED", "actor": "reviewer", "rationale": "linked",
+         "evidence_ids": ["r-source"], "payload": {"event_id": "evt-rights", "observation_id": "rights-codal"}},
+        {"decision_id": "r-d-quality", "subject_id": "evt-rights", "dimension": "EVIDENCE_QUALITY",
+         "outcome": "MANUALLY_VERIFIED", "actor": "reviewer", "rationale": "accepted",
+         "evidence_ids": ["r-quality"], "payload": {"quality_status": "ACCEPTED", "quarantined": False}},
+        {"decision_id": "r-d-terms", "subject_id": "evt-rights", "dimension": "RIGHTS_SUBSCRIPTION_MECHANICS",
+         "outcome": "MANUALLY_VERIFIED", "actor": "reviewer", "rationale": "terms reviewed",
+         "evidence_ids": ["r-terms", "r-start", "r-end", "r-deadline"],
+         "payload": {"offered_rights_shares": "1000000", "entitlement_numerator": "1",
+                     "entitlement_denominator": "5", "subscription_price_irr": "1000",
+                     "nominal_value_irr": "1000"}},
+    ])
+    bundle.write_text(json.dumps(data, ensure_ascii=False), encoding="utf-8")
+    workspace = tmp_path / "rights-workspace"
+    assert run(SimpleNamespace(bundle=str(bundle), raw_csv=str(raw), output_dir=str(workspace),
+                                symbol="فولاد", ins_code="46348559193224090")) == 0
+    manifest = json.loads((workspace / "pipeline_manifest.json").read_text(encoding="utf-8"))
+    assert manifest["reviewed_rights_subscription_mechanics"] == 1
+    rights = json.loads((workspace / "reviewed-rights-subscription-mechanics.json").read_text(encoding="utf-8"))
+    assert rights[0]["offered_rights_shares"] == "1000000"
+    assert rights[0]["factor_approved"] is False
+    target = tmp_path / "rights-published"
+    assert publish(SimpleNamespace(input_dir=str(workspace), output_dir=str(target))) == 0
+    assert (target / "reviewed-rights-subscription-mechanics.json").is_file()
