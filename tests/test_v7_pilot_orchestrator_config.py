@@ -39,7 +39,7 @@ def test_builds_review_gated_multi_symbol_orchestrator_config(tmp_path):
     assert config["repo_root"] == str(repo_root)
     assert config["evidence_root"] == str(evidence_root)
     assert config["collectors"]["codal"]["argv"][1].endswith("acquire_pilot_codal_evidence.py")
-    assert config["collectors"]["tsetmc"]["argv"][-5] == "--out"
+    assert config["collectors"]["tsetmc"]["argv"][6] == "--out"
     assert config["reconcile"]["argv"][2] == "run"
     assert config["adjustment"]["argv"][2] == "publish"
     assert (output / "pilot_60_selection.json").is_file()
@@ -47,6 +47,9 @@ def test_builds_review_gated_multi_symbol_orchestrator_config(tmp_path):
     assert config["adjustment_input_files"] == [
         "{slug}/v7-review-bundle.json", "{slug}/raw/{symbol}_raw.csv"
     ]
+    from scripts.research.adjustment_orchestrator import read_config
+    loaded = read_config(config_path)
+    assert len(loaded["symbols"]) == 60
     assert summary["production_approved"] is False
 
 
