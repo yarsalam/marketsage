@@ -9,6 +9,7 @@ from scripts.research.adjustment.acquisition.acquire_pilot_codal_evidence import
     inspect_progress,
     load_selection,
     write_symbols_csv,
+    build_evidence_index,
 )
 
 
@@ -88,3 +89,32 @@ def test_progress_surfaces_rate_limit_as_blocker(tmp_path):
     state = inspect_progress(symbols, root, run_id)
     assert state["status"] == "CODAL_ACQUISITION_BLOCKED"
     assert state["failed_count"] == 1
+
+
+def test_evidence_index_preserves_codal_metadata_and_file_validation(tmp_path):
+    symbols = _selection()["selected_symbols"][:1]
+    from scripts.research.adjustment.acquisition.download_codal_corporate_actions import safe_component
+    run_id = "pilot-20261229"
+    run_dir = tmp_path / safe_component(symbols[0]["symbol"]) / "runs" / safe_component(run_id)
+    letter_dir = run_dir / "letters" / "12345" / "capital increase"
+    letter_dir.mkdir(parents=True)
+    letter = {
+        "TracingNo": "12345", "Title": "capital increase",
+        "PublishDate": "20261201",
+        "_marketSage": {"query_hits": ["category-7-capital-increase"]},
+    }
+    (run_dir / "letters.jsonl").write_text(json.dumps(letter) + "\\n", encoding="utf-8")
+    (letter_dir / "metadata.json").write_text(json.dumps(letter), encoding="utf-8")
+    (letter_dir / "download_manifest.json").write_text(json.dumps({
+        "files": [{
+            "path": str(letter_dir / "report.pdf"), "url": "https://www.codal.ir/report.pdf",
+            "kind": "primary_report", "status": "DOWNLOADED",
+            "detected_type": "pdf", "validation_status": "PDF_SIGNATURE_AND_EOF",
+            "bytes": 1234, "sha256": "a" * 64,
+        }]
+    }), encoding="utf-8")
+    index = build_evidence_index(symbols, tmp_path, run_id)
+    assert index["letter_count"] == 1
+    assert index["downloaded_file_count"] == 1
+    assert index["letters"][0]["legal_event_classification"] == "NOT_REVIEWED"
+    assert index["files"][0]["sha256"] == "a" * 64
