@@ -20,6 +20,16 @@ V7.2 currently supports only positive gross cash dividends denominated as IRR pe
 
 The V7.2 pipeline builds adjusted OHLCV research output from approved PA/SC factors and a research-only Total Return index when at least one approved cash dividend is present. It reinvests each dividend at the entitlement (ex-date) close and normalizes per-share cash amounts by later approved non-dividend price factors. Events with no linked PA/SC factor observation (except separately gated CASH_DIVIDEND events) now block the run; CODAL-only rights issues and other unsupported events cannot be silently skipped while a partial adjusted series is emitted. The legacy adjusted-close-only script is disabled because it could not calculate Total Return.
 
+## Explicit corporate-action taxonomy
+
+V7 resolves each event against an explicit taxonomy before considering any source factor. The currently wired paths are deliberately narrow:
+
+- `CASH_DIVIDEND`: CODAL/issuer cashflow gate only.
+- `CAPITAL_INCREASE`: existing PA and/or SC evidence gates, with independent human decisions for each factor. This does not infer whether the increase is paid, free, mixed, or rights-based.
+- `RIGHTS_ISSUE`, `RIGHTS_SUBSCRIPTION`, `BONUS_ISSUE`, `STOCK_SPLIT`, `SHARE_CONSOLIDATION`, `MERGER`, `DEMERGER`, `SPIN_OFF`, `NON_CASH_DISTRIBUTION`, `TENDER_OFFER`, `SYMBOL_CHANGE`, `DELISTING` and `OTHER`: recognized taxonomy entries, but evidence-only/unsupported by the current calculation pipeline.
+
+Unknown event labels and known-but-unsupported types fail before factor processing, even if a PA or SC observation is linked. A provider observation is not proof that the event's economic mechanics are understood. The taxonomy catalog is diagnostic metadata, not an event classifier: source text, OCR, provider codes or matching ratios must not automatically assign a legal event type.
+
 ## Explicit limitations
 
 - The gate does not establish authenticity of the human reviewer or legal authenticity of a document; SHA-256 establishes byte identity/integrity only.
