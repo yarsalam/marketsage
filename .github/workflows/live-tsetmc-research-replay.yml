@@ -9,6 +9,8 @@ on:
       - "scripts/research/adjustment/audit/run_foolad_live_replay.py"
       - "scripts/research/adjustment/acquisition/marketsage_tsetmc_historical_downloader.py"
       - "scripts/research/adjustment/acquisition/build_tsetmc_candidate_universe.py"
+      - "scripts/research/adjustment/acquisition/capture_pilot_snapshot.py"
+      - "scripts/research/adjustment/acquisition/select_pilot_60.py"
       - "scripts/research/adjustment/audit/replay_committed_foolad.py"
       - "marketsage_adjustment_engine_v4/**"
       - "data/market-research/iran-equities/adjustment-evidence/foolad/identity.json"
@@ -40,6 +42,26 @@ jobs:
             --output-csv "$RUNNER_TEMP/tsetmc-candidate-universe.csv" \
             --summary-json "$RUNNER_TEMP/tsetmc-candidate-universe-summary.json"
 
+      - name: Capture enriched TSETMC and CODAL pilot snapshot
+        id: pilot-capture
+        continue-on-error: true
+        timeout-minutes: 60
+        run: |
+          python scripts/research/adjustment/acquisition/capture_pilot_snapshot.py \
+            --catalog "$RUNNER_TEMP/tsetmc-candidate-universe.csv" \
+            --output-dir "$RUNNER_TEMP/pilot-60-snapshot" \
+            --pace 0.2 --timeout 30 --retries 2
+
+      - name: Select deterministic pilot 60 from complete snapshot
+        if: steps.pilot-capture.outcome == 'success'
+        run: |
+          AS_OF_DATE="$(python -c 'import json,sys; print(json.load(open(sys.argv[1]))["as_of_date"])' \
+            "$RUNNER_TEMP/pilot-60-snapshot/capture_manifest.json")"
+          python scripts/research/adjustment/acquisition/select_pilot_60.py \
+            --input "$RUNNER_TEMP/pilot-60-snapshot/pilot_snapshot_metrics.csv" \
+            --expected-as-of-date "$AS_OF_DATE" \
+            --output-json "$RUNNER_TEMP/pilot-60-snapshot/pilot_60_selection.json"
+
       - name: Download live TSETMC data and run research-only adjustment replay
         run: |
           python scripts/research/adjustment/audit/run_foolad_live_replay.py \
@@ -53,6 +75,7 @@ jobs:
             ${{ runner.temp }}/foolad-live-research-replay
             ${{ runner.temp }}/tsetmc-candidate-universe.csv
             ${{ runner.temp }}/tsetmc-candidate-universe-summary.json
+            ${{ runner.temp }}/pilot-60-snapshot
           if-no-files-found: error
           retention-days: 14
 
