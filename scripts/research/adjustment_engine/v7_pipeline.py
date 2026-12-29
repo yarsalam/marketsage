@@ -161,6 +161,7 @@ def run(args) -> int:
             cashflow_results.append(result)
             continue
 
+        handled_by_tsetmc_factor = False
         for kind, method, target in (
             (SourceKind.PA, gate.approve_price_factor, price_results),
             (SourceKind.SC, gate.approve_volume_factor, volume_results),
@@ -170,6 +171,7 @@ def run(args) -> int:
                 raise PipelineInputError(f"Event {event.event_id} has multiple {kind.value} observations; resolve explicitly")
             if not matches:
                 continue
+            handled_by_tsetmc_factor = True
             result = method(event, matches[0], decisions, evidence)
             gate_audit.append({
                 "event_id": event.event_id, "observation_id": matches[0].observation_id,
@@ -181,6 +183,13 @@ def run(args) -> int:
                     f"V7 gate rejected event={event.event_id} source={kind.value}: {','.join(result.reasons)}"
                 )
             target.append(result)
+        if not handled_by_tsetmc_factor:
+            linked_kinds = ",".join(sorted({item.source_kind.value for item in linked}))
+            raise PipelineInputError(
+                f"Unsupported or unresolved corporate action event={event.event_id} "
+                f"type={event.event_type}: no linked PA/SC factor observation "
+                f"(linked source kinds: {linked_kinds or 'none'}); refusing partial adjustment"
+            )
     if not price_results and not volume_results and not cashflow_results:
         raise PipelineInputError("No approved price, volume or cashflow evidence; refusing to emit a series")
     adapted = adapt_approved_factors(
