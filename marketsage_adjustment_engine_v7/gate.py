@@ -224,9 +224,15 @@ class EvidenceGate:
         except (KeyError, InvalidOperation, TypeError, ValueError):
             reasons.append("INVALID_OR_MISSING_CASH_DIVIDEND_AMOUNT")
             amount = None
+        amount_unit = str(payload.get("amount_unit", "")).strip().upper()
+        if amount_unit != "IRR_PER_SHARE":
+            reasons.append("UNSUPPORTED_CASHFLOW_AMOUNT_UNIT")
+        amount_basis = str(payload.get("amount_basis", "")).strip().upper()
+        if amount_basis != "GROSS":
+            reasons.append("UNSUPPORTED_CASHFLOW_AMOUNT_BASIS")
         currency = str(payload.get("currency", "")).strip().upper()
-        if not currency:
-            reasons.append("MISSING_CASHFLOW_CURRENCY")
+        if currency != "IRR":
+            reasons.append("UNSUPPORTED_CASHFLOW_CURRENCY")
         direction = str(payload.get("direction", "")).strip().upper()
         if direction != "TO_INVESTOR":
             reasons.append("UNSUPPORTED_CASHFLOW_DIRECTION")
@@ -248,6 +254,8 @@ class EvidenceGate:
         output = ApprovedCashflow(
             event_id=event.event_id,
             amount_per_share=amount,
+            amount_unit=amount_unit,
+            amount_basis=amount_basis,
             currency=currency,
             direction=direction,
             entitlement_date=ex_dates[0].value,
