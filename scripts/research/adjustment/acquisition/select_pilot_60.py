@@ -198,8 +198,14 @@ def select_pilot(rows: list[dict], as_of_date: str, source_sha256: str) -> dict:
                               or r["_data_gap_days"] is None or (r["_data_gap_days"] or 0) > 0
                               or r["_turnover"] is None or r["_market_cap"] is None
                               or len(r["_coverage"]) < len(COVERAGE_SOURCES)), key=lambda r: (
-        -(r["_unresolved_event_count"] or 0), -(r["_data_gap_days"] or 0),
-        len(r["_coverage"]), -(r["_corporate_action_count"] or 0), r["ins_code"]
+        0 if r["_unresolved_event_count"] is None else 1,
+        -(r["_unresolved_event_count"] or 0),
+        0 if r["_data_gap_days"] is None else 1,
+        -(r["_data_gap_days"] or 0),
+        len(r["_coverage"]),
+        0 if r["_turnover"] is None else 1,
+        0 if r["_market_cap"] is None else 1,
+        -(r["_corporate_action_count"] or 0), r["ins_code"]
     ))
     add("DATA_QUALITY_CHALLENGE", data_challenges, 10,
         lambda r: "Highest unresolved-event count, then data gaps, then lowest source coverage.")
