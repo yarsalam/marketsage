@@ -324,14 +324,15 @@ def derive_row(candidate: dict, bodies: dict, as_of: date) -> dict:
     # Otherwise A0 remains a hard blocker.
     if not a0:
         activity_fields = ("qTotTran5J", "qTotCap", "zTotTran")
-        price_fields = ("pClosing", "pDrCotVal")
         daily_is_proven_inactive = bool(daily)
         for item in daily:
             activity = [numeric(item.get(key)) for key in activity_fields]
-            prices = [numeric(item.get(key)) for key in price_fields]
+            closing_price = numeric(item.get("pClosing"))
+            last_price = numeric(item.get("pDrCotVal"))
             if (any(value is None for value in activity)
                     or any(value != 0 for value in activity)
-                    or any(value is None or value <= 0 for value in prices)):
+                    or closing_price is None or closing_price <= 0
+                    or last_price is None):
                 daily_is_proven_inactive = False
                 break
         last_date = numeric(first_value(info, ("lastDate", "lastdate", "LastDate")))
