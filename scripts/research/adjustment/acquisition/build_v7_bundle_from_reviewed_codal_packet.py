@@ -50,7 +50,7 @@ def _sha(value: Any, label: str) -> str:
     return raw
 
 
-def _validate_decisions(decisions: Any, evidence_ids: set[str], reviewer: str) -> list[dict]:
+def _validate_decisions(decisions: Any, evidence_ids: set[str], reviewer: str, event_id: str) -> list[dict]:
     if not isinstance(decisions, list) or not decisions:
         raise ReviewedPacketError("review_submission.v7_decisions must be a non-empty list")
     result = []
@@ -264,7 +264,7 @@ def build_v7_bundle_from_review_packet(
 
     if observation_id not in linked_ids:
         raise ReviewedPacketError("CODAL observation is not linked to the event")
-    decisions = _validate_decisions(submission.get("v7_decisions"), evidence_ids, reviewer)
+    decisions = _validate_decisions(submission.get("v7_decisions"), evidence_ids, reviewer, event_id)
     for dimension, refs in (
         ("EVENT_CLASSIFICATION", classification_refs),
         ("SOURCE_LINK", source_link.get("evidence_ids")),
