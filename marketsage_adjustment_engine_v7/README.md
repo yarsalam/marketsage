@@ -107,3 +107,25 @@ registration, followed by independent factor methodology validation.
 - Requires manually verified event classification, source link, evidence quality, and rights-trading decisions, with CODAL/issuer evidence.
 - Requires exactly one typed trading start and end date, both covered by the rights-trading decision and evidence registry.
 - Publishes a research-only, hashed artifact. It does not merge the rights instrument into the underlying share series and does not approve any price or volume factor.
+
+## V7.8 paid, free and mixed capital-increase allocation review
+
+V7.8 adds a separate `CAPITAL_INCREASE_ALLOCATION` decision and immutable
+research artifact. It records paid shares, free shares, total new shares,
+entitlement ratio and (when paid shares exist) the IRR subscription price.
+Paid and free quantities each require their own evidence references covered by
+the manually verified allocation decision. Share counts must be non-negative
+integers and paid plus free shares must reconcile exactly to total new shares.
+
+The pipeline now requires this review in addition to the V7.3 funding-source
+composition review for every `CAPITAL_INCREASE` event. It labels an allocation
+as `PAID`, `FREE` or `MIXED` strictly from the separately evidenced share
+quantities; it does not infer the classification from price ratios, PA/SC
+factors or market prices. A paid component requires a positive subscription
+price; a free-only allocation must not carry one.
+
+The hashed `reviewed-capital-increase-allocation.json` artifact is included in
+the manifest and research publication integrity checks. It is evidence-only:
+`factor_approved` is always false. V7.8 does not yet calculate a theoretical
+ex-rights price or approve an adjustment factor. Rights subscription, rights
+trading and final registration remain separate evidence dimensions.
