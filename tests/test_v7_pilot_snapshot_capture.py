@@ -65,7 +65,7 @@ def test_chart_parser_decompresses_gzip_response():
 
 def test_chart_parser_reports_invalid_gzip_response():
     with pytest.raises(CaptureError, match="invalid gzip payload"):
-        parse_chart(b"\\x1f\\x8bnot-a-valid-gzip-stream")
+        parse_chart(b"\x1f\x8bnot-a-valid-gzip-stream")
 
 
 def test_derive_refuses_missing_identity_verification():
