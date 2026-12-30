@@ -264,6 +264,7 @@ def acquire_symbol(row: dict, raw_root: Path, timeout: int, retries: int, pace: 
     }
     for name, url in endpoint_urls(code, row["symbol"]).items():
         target = folder / f"{name.lower()}.response"
+        recovered_invalid_cache = False
         try:
             raw = target.read_bytes() if target.exists() else None
             if raw is not None:
@@ -274,6 +275,7 @@ def acquire_symbol(row: dict, raw_root: Path, timeout: int, retries: int, pace: 
                     # empty or HTML cache. Preserve it, then reacquire this
                     # source instead of treating cache existence as success.
                     preserve_invalid_cache(target, raw)
+                    recovered_invalid_cache = True
                     raw = None
             if raw is None:
                 fresh = request(url, timeout, retries, pace)
@@ -288,7 +290,10 @@ def acquire_symbol(row: dict, raw_root: Path, timeout: int, retries: int, pace: 
                 tmp.write_bytes(fresh)
                 tmp.replace(target)
                 raw = fresh
-            artifacts[name] = {"path": str(target), "bytes": len(raw), "sha256": sha(raw), "url": url}
+            artifacts[name] = {
+                "path": str(target), "bytes": len(raw), "sha256": sha(raw), "url": url,
+                "recovered_invalid_cache": recovered_invalid_cache,
+            }
             bodies[name] = parsed
             coverage.append(name if name in {"A0", "A1", "DAILY", "PA", "SC"} else
                             "CODAL" if name == "CODAL" else None)
@@ -492,7 +497,8 @@ def main() -> int:
             previous_artifacts = manifest.get("raw_sources", {}).get(candidate["slug"], {})
             for source_name, artifact in artifacts.items():
                 previous = previous_artifacts.get(source_name)
-                if previous and previous.get("sha256") != artifact["sha256"]:
+                if (previous and previous.get("sha256") != artifact["sha256"]
+                        and not artifact.get("recovered_invalid_cache")):
                     raise CaptureError(f"cached raw source hash changed for {source_name}")
             derived = derive_row(candidate, bodies, as_of)
             derived["_capture_errors"] = errors
