@@ -19,6 +19,7 @@ def _packet():
         "schema": "marketsage.v7.codal-evidence-review-packet.v1",
         "v7_bundle_compatible": False,
         "adjustment_factor_approved": False,
+        "preserved_acquisition_gaps": [{"record": 9, "reason": "DOWNLOAD_FAILED"}],
         "review_packets": [{
             "candidate_id": "candidate:1",
             "sha256": DIGEST,
@@ -67,6 +68,7 @@ def test_attaches_claims_only_to_exact_pdf_hash_and_preserves_review_fields():
     assert result["v7_bundle_compatible"] is False
     assert result["created_v7_decisions"] is False
     assert result["adjustment_factor_approved"] is False
+    assert result["preserved_acquisition_gaps"] == packet["preserved_acquisition_gaps"]
 
 
 def test_reports_claim_document_without_matching_candidate():
