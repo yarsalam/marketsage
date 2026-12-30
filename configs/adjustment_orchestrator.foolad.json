@@ -114,5 +114,23 @@
       "--output-dir",
       "{codal_processing_dir}"
     ]
+  },
+  "reviewed_codal_packet_to_v7": {
+    "packet_path": "{evidence_root}/{slug}/codal-review-packet-reviewed.json",
+    "resume_safe": true,
+    "argv": [
+      "python3",
+      "scripts/research/adjustment/acquisition/build_v7_bundle_from_reviewed_codal_packet.py",
+      "--review-packet",
+      "{review_packet_file}",
+      "--symbol",
+      "{symbol}",
+      "--ins-code",
+      "{ins_code}",
+      "--output",
+      "{reviewed_v7_bundle_file}",
+      "--expected-packet-sha256",
+      "{review_packet_sha256}"
+    ]
   }
 }
