@@ -100,3 +100,10 @@ cannot produce adjusted factors. It does not infer a theoretical ex-rights
 price, rights market value, paid-up share count or final allotment. Those need
 separate reviewed contracts for rights trading, payment/allotment and actual
 registration, followed by independent factor methodology validation.
+
+
+### V7.7 rights trading mechanics review
+- Separately records the listed rights instrument symbol and instrument code, linked to the underlying corporate-action event.
+- Requires manually verified event classification, source link, evidence quality, and rights-trading decisions, with CODAL/issuer evidence.
+- Requires exactly one typed trading start and end date, both covered by the rights-trading decision and evidence registry.
+- Publishes a research-only, hashed artifact. It does not merge the rights instrument into the underlying share series and does not approve any price or volume factor.
