@@ -15,6 +15,18 @@ def test_jalali_conversion_known_market_date():
 def test_parse_last_possible_trading_day():
     assert parse_last_day("14051208;14051207") == jalali_to_gregorian(1405, 12, 8)
 
+def test_parse_last_possible_trading_day_gregorian_duplicate_pair():
+    assert parse_last_day("20261229;20261229") == date(2026, 12, 29)
+
+
+@pytest.mark.parametrize("payload", [
+    "2026/12/29",
+    "2026-12-29",
+    "LastPossibleDeven=20261229;20261229",
+])
+def test_parse_last_possible_trading_day_gregorian_variants(payload):
+    assert parse_last_day(payload) == date(2026, 12, 29)
+
 @pytest.mark.parametrize("payload", [
     "1405/12/08",
     "1405-12-08",
