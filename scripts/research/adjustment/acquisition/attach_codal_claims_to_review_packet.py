@@ -40,6 +40,9 @@ def attach_claims(review_packet: dict[str, Any],
     packets = review_packet.get("review_packets")
     if not isinstance(packets, list):
         raise ClaimAttachmentError("review_packets must be a list")
+    gaps = review_packet.get("preserved_acquisition_gaps", [])
+    if not isinstance(gaps, list):
+        raise ClaimAttachmentError("preserved_acquisition_gaps must be a list")
 
     by_digest: dict[str, dict[str, Any]] = {}
     for document in claim_documents:
@@ -93,6 +96,8 @@ def attach_claims(review_packet: dict[str, Any],
     return {
         "schema": OUTPUT_SCHEMA,
         "source_review_packet_sha256": hashlib.sha256(canonical.encode("utf-8")).hexdigest(),
+        "review_packet_candidate_count": len(output_packets),
+        "preserved_acquisition_gaps": gaps,
         "review_packets": output_packets,
         "unmatched_claim_document_sha256": unmatched,
         "v7_bundle_compatible": False,
