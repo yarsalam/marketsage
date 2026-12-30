@@ -2,8 +2,11 @@ from __future__ import annotations
 
 import copy
 import hashlib
+import json
 
 import pytest
+
+from scripts.research.adjustment_engine.v7_pipeline import build_bundle
 
 from scripts.research.adjustment.acquisition.build_v7_bundle_from_reviewed_codal_packet import (
     ReviewedPacketError,
@@ -202,6 +205,34 @@ def test_does_not_mutate_review_packet():
     original = copy.deepcopy(packet)
     build_v7_bundle_from_review_packet(packet, "فولاد", "46348559193224090")
     assert packet == original
+
+
+
+def test_linked_observation_native_id_flag_is_validated_and_preserved():
+    packet = _packet()
+    linked = packet["review_packets"][0]["review_submission"]["v7_linked_observations"][0]
+    linked["native_id_usable"] = False
+    result = build_v7_bundle_from_review_packet(packet, "فولاد", "46348559193224090")
+    pa = next(row for row in result["observations"] if row["observation_id"] == "pa-observation-1")
+    assert pa["native_id_usable"] is False
+
+    packet["review_packets"][0]["review_submission"]["v7_linked_observations"][0]["native_id_usable"] = "false"
+    with pytest.raises(ReviewedPacketError, match="must be boolean"):
+        build_v7_bundle_from_review_packet(packet, "فولاد", "46348559193224090")
+
+
+def test_rejects_manually_verified_decision_by_different_actor():
+    packet = _packet()
+    packet["review_packets"][0]["review_submission"]["v7_decisions"][0]["actor"] = "machine-extractor"
+    with pytest.raises(ReviewedPacketError, match="must match the named reviewer"):
+        build_v7_bundle_from_review_packet(packet, "فولاد", "46348559193224090")
+
+
+def test_rejects_retrieval_after_human_review():
+    packet = _packet()
+    packet["review_packets"][0]["review_submission"]["retrieved_at"] = "2026-12-31T09:00:00+03:30"
+    with pytest.raises(ReviewedPacketError, match="later than reviewed_at"):
+        build_v7_bundle_from_review_packet(packet, "فولاد", "46348559193224090")
 
 def test_generated_bundle_is_accepted_by_v7_pipeline_contract_parser(tmp_path):
     payload = build_v7_bundle_from_review_packet(_packet(), "فولاد", "46348559193224090")
