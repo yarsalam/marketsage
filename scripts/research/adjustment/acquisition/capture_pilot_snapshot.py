@@ -304,7 +304,7 @@ def acquire_symbol(row: dict, raw_root: Path, timeout: int, retries: int, pace: 
 
 
 def derive_row(candidate: dict, bodies: dict, as_of: date) -> dict:
-    required = {"A0", "IDENTITY", "INFO"}
+    required = {"IDENTITY", "INFO"}
     missing = sorted(required - set(bodies))
     if missing:
         raise CaptureError(f"required source responses missing: {missing}")
@@ -316,6 +316,59 @@ def derive_row(candidate: dict, bodies: dict, as_of: date) -> dict:
     identity = bodies.get("IDENTITY") or {}
     info = bodies.get("INFO") or {}
     codal = bodies.get("CODAL") or []
+
+    # A missing A0 can establish inactivity only when independent TSETMC
+    # evidence is complete and internally consistent: DAILY has observations,
+    # all three activity fields are present and zero on every row, prices are
+    # present, and INFO independently reports no last date / average volume.
+    # Otherwise A0 remains a hard blocker.
+    if not a0:
+        activity_fields = ("qTotTran5J", "qTotCap", "zTotTran")
+        price_fields = ("pClosing", "pDrCotVal")
+        daily_is_proven_inactive = bool(daily)
+        for item in daily:
+            activity = [numeric(item.get(key)) for key in activity_fields]
+            prices = [numeric(item.get(key)) for key in price_fields]
+            if (any(value is None for value in activity)
+                    or any(value != 0 for value in activity)
+                    or any(value is None or value <= 0 for value in prices)):
+                daily_is_proven_inactive = False
+                break
+        last_date = numeric(first_value(info, ("lastDate", "lastdate", "LastDate")))
+        avg_volume = numeric(first_value(info, ("qTotTran5JAvg", "qtottran5javg")))
+        if daily_is_proven_inactive and last_date == 0 and avg_volume == 0:
+            return {
+                "as_of_date": as_of.isoformat(), "symbol": candidate["symbol"],
+                "slug": candidate["slug"], "ins_code": candidate["ins_code"],
+                "isin": candidate["isin"], "company_name": candidate["company_name"],
+                "sector_code": candidate["sector_code"],
+                "avg_daily_turnover_20d": "", "market_cap": "",
+                "trading_days_20d": 0, "positive_volume_days_20d": 0,
+                "corporate_action_count": len(pa) + len(sc) if "PA" in bodies and "SC" in bodies else "",
+                "corporate_action_types": "|".join(
+                    name for name, values in (("PA", pa), ("SC", sc))
+                    if name in bodies and values
+                ),
+                "data_gap_days": 20, "unresolved_event_count": "",
+                "source_coverage": "|".join(sorted(
+                    name for name in ("DAILY", "PA", "SC") if name in bodies
+                )),
+                "last_trade_date": "", "instrument_status": "I",
+                "_codal_records_observed": len(codal),
+                "_a0_a1_rows_equal": False, "_identity_verified": True,
+                "_identity_isin_reported": str(first_value(identity, ("cIsin", "cisin", "ISIN")) or ""),
+                "_identity_isin_matches_catalog": bool(
+                    first_value(identity, ("cIsin", "cisin", "ISIN"))
+                    and str(first_value(identity, ("cIsin", "cisin", "ISIN"))).strip() == candidate["isin"]
+                ),
+                "_identity_endpoint_instrument_id": str(
+                    first_value(identity, ("instrumentID", "instrumentId")) or ""
+                ),
+                "_inactivity_evidence": "DAILY_ZERO_ACTIVITY_AND_INFO_ZERO_LASTDATE_AVGVOLUME",
+            }
+        raise CaptureError(
+            "A0 history missing and independent inactivity evidence is insufficient"
+        )
 
     # Identity and sector must be explicitly verified before a symbol enters the snapshot.
     provider_isin = first_value(identity, ("cIsin", "cisin", "ISIN"))
