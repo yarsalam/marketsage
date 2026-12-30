@@ -96,3 +96,34 @@ def test_path_escape_is_not_admitted(tmp_path):
     result = build_inventory(root, "run-1")
     assert result["verified_file_count"] == 0
     assert any(gap["reason"] == "PATH_OUTSIDE_COLLECTOR_ROOT" for gap in result["gaps"])
+
+
+def test_collector_run_wrapper_persists_inventory_and_processor_manifest(tmp_path, monkeypatch):
+    from scripts.research.adjustment.acquisition import process_codal_collector_run as wrapper
+
+    root, _pdf = _collector_run(tmp_path)
+    output = tmp_path / "processed"
+    seen = {}
+
+    def fake_process(inventory, evidence_root, output_dir):
+        seen["inventory"] = inventory
+        seen["evidence_root"] = evidence_root
+        seen["output_dir"] = output_dir
+        return {
+            "input_verified_file_count": len(inventory["verified_evidence"]),
+            "processed_file_count": len(inventory["verified_evidence"]),
+            "claim_document_count": 0,
+            "total_claim_count": 0,
+            "status_counts": {},
+            "preserved_acquisition_gaps": inventory["gaps"],
+            "adjustment_factor_approved": False,
+        }
+
+    monkeypatch.setattr(wrapper, "process_verified_inventory", fake_process)
+    result = wrapper.process_collector_run(root, "run-1", output, "a" * 64)
+
+    assert (output / "verified-inventory.json").is_file()
+    assert result["collector_snapshot_sha256"] == "a" * 64
+    assert seen["evidence_root"] == root
+    assert seen["output_dir"] == output
+    assert seen["inventory"]["verified_evidence"][0]["legal_event_classification"] == "NOT_REVIEWED"
