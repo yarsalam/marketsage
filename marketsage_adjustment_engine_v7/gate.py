@@ -13,6 +13,7 @@ from .capital_increase_review import ReviewedCapitalIncreaseMechanics, CapitalIn
 from .rights_subscription_review import ReviewedRightsSubscriptionMechanics
 from .rights_allocation_review import ReviewedRightsAllocationLifecycle
 from .rights_trading_review import ReviewedRightsTradingMechanics
+from .capital_increase_allocation_review import ReviewedCapitalIncreaseAllocation
 
 @dataclass(frozen=True, slots=True)
 class GateResult:
@@ -22,7 +23,7 @@ class GateResult:
     reasons: Tuple[str, ...]
     factor: Decimal | None = None
     decision_id: str | None = None
-    approved_output: ApprovedPriceFactor | ApprovedVolumeFactor | ApprovedCashflow | ReviewedCapitalIncreaseMechanics | ReviewedRightsSubscriptionMechanics | ReviewedRightsAllocationLifecycle | ReviewedRightsTradingMechanics | None = None
+    approved_output: ApprovedPriceFactor | ApprovedVolumeFactor | ApprovedCashflow | ReviewedCapitalIncreaseMechanics | ReviewedRightsSubscriptionMechanics | ReviewedRightsAllocationLifecycle | ReviewedRightsTradingMechanics | ReviewedCapitalIncreaseAllocation | None = None
 
 class EvidenceGate:
     """Approves only fully evidenced, uniquely resolved decisions for one observation."""
@@ -741,3 +742,111 @@ class EvidenceGate:
         )
         return GateResult(True, event.event_id, factor_dimension, (), output.factor,
                           output.decision_id, output)
+
+    def review_capital_increase_allocation(self, event, observation, records, evidence_refs=()):
+        """Review paid/free/mixed share allocation independently from funding sources."""
+        records, evidence_refs = tuple(records), tuple(evidence_refs)
+        dimension = DecisionDimension.CAPITAL_INCREASE_ALLOCATION
+        reasons = []
+        if not isinstance(event, CorporateActionEvent) or not isinstance(observation, SourceObservation):
+            return GateResult(False, getattr(event, "event_id", ""), dimension,
+                              ("INVALID_EVENT_OR_OBSERVATION_TYPE",))
+        if event.event_type != "CAPITAL_INCREASE":
+            reasons.append("UNSUPPORTED_CAPITAL_INCREASE_ALLOCATION_EVENT_TYPE")
+        if observation.source_kind not in {SourceKind.CODAL, SourceKind.ISSUER_NOTICE}:
+            reasons.append("WRONG_SOURCE_KIND:EXPECTED_CODAL_OR_ISSUER_NOTICE")
+        if observation.observation_id not in event.source_observation_ids:
+            reasons.append("OBSERVATION_NOT_LINKED_TO_EVENT")
+        if observation.instrument != event.instrument:
+            reasons.append("INSTRUMENT_IDENTITY_MISMATCH")
+        evidence_by_id = {}
+        for item in evidence_refs:
+            if not isinstance(item, EvidenceReference):
+                reasons.append("INVALID_EVIDENCE_REFERENCE_TYPE")
+                continue
+            if item.evidence_id in evidence_by_id:
+                reasons.append(f"DUPLICATE_EVIDENCE_ID:{item.evidence_id}")
+            evidence_by_id[item.evidence_id] = item
+        accepted = {}
+        for required in (DecisionDimension.EVENT_CLASSIFICATION, DecisionDimension.SOURCE_LINK,
+                         DecisionDimension.EVIDENCE_QUALITY, dimension):
+            decision, errors = self._check(records, event.event_id, required, evidence_by_id)
+            reasons.extend(errors)
+            if decision is not None:
+                accepted[required] = decision
+        self._validate_decision_payloads(accepted, event, observation, reasons)
+        decision = accepted.get(dimension)
+        if decision is None:
+            return GateResult(False, event.event_id, dimension, tuple(dict.fromkeys(reasons)))
+        payload = decision.payload
+
+        def quantity(key):
+            try:
+                value = Decimal(str(payload[key]))
+                if not value.is_finite() or value < 0 or value != value.to_integral_value():
+                    raise ValueError
+                return value
+            except (KeyError, InvalidOperation, TypeError, ValueError):
+                reasons.append(f"INVALID_OR_MISSING_ALLOCATION_QUANTITY:{key}")
+                return None
+
+        paid = quantity("paid_shares")
+        free = quantity("free_shares")
+        total = quantity("total_new_shares")
+        numerator = quantity("entitlement_numerator")
+        denominator = quantity("entitlement_denominator")
+        if numerator == 0 or denominator == 0:
+            reasons.append("INVALID_ALLOCATION_ENTITLEMENT_RATIO")
+        if paid is not None and free is not None and total is not None:
+            if total <= 0 or paid + free != total:
+                reasons.append("PAID_FREE_SHARES_DO_NOT_RECONCILE_TO_TOTAL")
+        price = None
+        raw_price = payload.get("subscription_price_irr")
+        if paid is not None and paid > 0:
+            try:
+                price = Decimal(str(raw_price))
+                if not price.is_finite() or price <= 0:
+                    raise ValueError
+            except (InvalidOperation, TypeError, ValueError):
+                reasons.append("PAID_ALLOCATION_REQUIRES_POSITIVE_SUBSCRIPTION_PRICE")
+                price = None
+        elif raw_price is not None:
+            reasons.append("FREE_ONLY_ALLOCATION_MUST_NOT_DECLARE_SUBSCRIPTION_PRICE")
+
+        component_ids = set()
+        component_refs = {}
+        for field in ("paid", "free"):
+            key = f"{field}_evidence_ids"
+            refs = payload.get(key)
+            if not isinstance(refs, (list, tuple)) or not refs:
+                reasons.append(f"MISSING_ALLOCATION_COMPONENT_EVIDENCE:{field}")
+                refs = ()
+            refs = tuple(str(x).strip() for x in refs)
+            if any(not x for x in refs) or len(set(refs)) != len(refs):
+                reasons.append(f"INVALID_ALLOCATION_COMPONENT_EVIDENCE:{field}")
+            if not set(refs).issubset(set(decision.evidence_ids)):
+                reasons.append(f"ALLOCATION_COMPONENT_EVIDENCE_NOT_COVERED:{field}")
+            if any(x not in evidence_by_id for x in refs):
+                reasons.append(f"UNRESOLVED_ALLOCATION_COMPONENT_EVIDENCE:{field}")
+            component_refs[key] = refs
+            component_ids.update(refs)
+        if reasons:
+            return GateResult(False, event.event_id, dimension, tuple(dict.fromkeys(reasons)))
+        all_ids = set()
+        for item in accepted.values():
+            all_ids.update(item.evidence_ids)
+        all_ids.update(component_ids)
+        ordered = tuple(sorted(all_ids))
+        output = ReviewedCapitalIncreaseAllocation(
+            event_id=event.event_id, instrument_hash=event.instrument.identity_hash,
+            observation_id=observation.observation_id, decision_id=decision.decision_id,
+            paid_shares=paid, free_shares=free, total_new_shares=total,
+            subscription_price_irr=price, entitlement_numerator=numerator,
+            entitlement_denominator=denominator,
+            paid_evidence_ids=component_refs["paid_evidence_ids"],
+            free_evidence_ids=component_refs["free_evidence_ids"],
+            evidence_ids=ordered,
+            evidence_hashes=tuple(sorted({evidence_by_id[x].sha256 for x in ordered})),
+        )
+        return GateResult(True, event.event_id, dimension, (), None, decision.decision_id, output)
+
