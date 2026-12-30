@@ -310,7 +310,11 @@ def test_codal_failure_does_not_prevent_tsetmc_acquisition(tmp_path, monkeypatch
     result = orchestrator.run(config_path, run_id="codal-outage-test")
 
     assert calls == ["codal", "tsetmc:foolad"]
-    assert result["state"] == "BLOCKED_CODAL_ACQUISITION"
+    # CODAL failure is retained as a gap but must not stop universe
+    # processing before the per-symbol reconciliation stage is reached.
+    assert result["state"] == "BLOCKED_RECONCILIATION_NOT_CONFIGURED"
     assert result["change_plan"]["codal_collection_failed"] is True
+    assert result["change_plan"]["codal_review_pending"] is True
+    assert result["change_plan"]["recalculation_blocked_by_review"] is False
     assert "tsetmc:foolad" in result["source_directories"]
     assert result["stages"]["tsetmc:foolad"]["status"] == "SUCCEEDED"
