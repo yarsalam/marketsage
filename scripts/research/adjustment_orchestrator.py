@@ -178,6 +178,13 @@ def read_config(path: Path) -> dict:
     codal_processing = cfg.get("codal_document_processing")
     if codal_processing is not None and not codal_processing.get("argv"):
         raise PipelineError("codal_document_processing.argv is required when configured")
+    reviewed_packet = cfg.get("reviewed_codal_packet_to_v7")
+    if reviewed_packet is not None and (
+        not reviewed_packet.get("packet_path") or not reviewed_packet.get("argv")
+    ):
+        raise PipelineError(
+            "reviewed_codal_packet_to_v7.packet_path and argv are required when configured"
+        )
     return cfg
 
 
@@ -611,6 +618,78 @@ def run(config_path: Path, run_id: str | None = None, resume: bool = False,
             manifest["change_plan"] = plan
             atomic_json(manifest_path, manifest)
 
+        # Optional human-reviewed CODAL packet -> V7 bundle bridge. This stage
+        # runs only when a packet file is explicitly supplied by a reviewer.
+        # Its exact byte hash is part of the command fingerprint and is checked
+        # again by the adapter, so a changed packet cannot be silently resumed.
+        reviewed_packet_cfg = cfg.get("reviewed_codal_packet_to_v7")
+        reviewed_packet_status = {}
+        reviewed_bundle_paths = {}
+        if reviewed_packet_cfg:
+            for symbol in symbols:
+                slug = safe_id(symbol["slug"])
+                packet_ctx = {
+                    **common,
+                    "evidence_root": str(evidence),
+                    "symbol": symbol["symbol"],
+                    "slug": slug,
+                    "ins_code": symbol["ins_code"],
+                }
+                packet_value = render([reviewed_packet_cfg["packet_path"]], packet_ctx)[0]
+                packet_path = Path(packet_value)
+                if not packet_path.is_absolute():
+                    packet_path = (root / packet_path).resolve()
+                stage_name = f"reviewed_codal_packet_to_v7:{slug}"
+                previous_stage = manifest.setdefault("stages", {}).get(stage_name, {})
+                if not packet_path.is_file():
+                    if previous_stage.get("status") == "SUCCEEDED":
+                        raise PipelineError(
+                            f"{stage_name} input packet disappeared after successful conversion"
+                        )
+                    reviewed_packet_status[slug] = "AWAITING_HUMAN_REVIEW"
+                    manifest["stages"][stage_name] = {
+                        "status": "AWAITING_HUMAN_REVIEW",
+                        "input_packet": str(packet_path),
+                    }
+                    symbol_states[slug] = {
+                        "state": "BLOCKED_REVIEWED_CODAL_PACKET_PENDING",
+                        "review_packet": str(packet_path),
+                    }
+                    continue
+
+                packet_digest = sha256(packet_path)
+                bundle_output = run_dir / "reviewed-v7" / slug
+                bundle_file = bundle_output / "v7-review-bundle.json"
+                bridge_ctx = {
+                    **packet_ctx,
+                    "review_packet_file": str(packet_path),
+                    "review_packet_sha256": packet_digest,
+                    "reviewed_v7_output_dir": str(bundle_output),
+                    "reviewed_v7_bundle_file": str(bundle_file),
+                }
+                try:
+                    run_stage(
+                        manifest, stage_name,
+                        render(reviewed_packet_cfg["argv"], bridge_ctx),
+                        bundle_output, root, manifest_path, history,
+                        int(reviewed_packet_cfg.get("timeout_seconds", timeout)),
+                        bool(reviewed_packet_cfg.get("resume_safe", True)),
+                        resume, False, fail_run=False,
+                    )
+                    reviewed_packet_status[slug] = "SUCCEEDED"
+                    reviewed_bundle_paths[slug] = str(bundle_file)
+                except StageExecutionError as exc:
+                    reviewed_packet_status[slug] = "FAILED"
+                    symbol_states[slug] = {
+                        "state": "BLOCKED_REVIEWED_CODAL_PACKET_CONVERSION",
+                        "error": str(exc),
+                    }
+            plan["reviewed_codal_packet_to_v7_status"] = reviewed_packet_status
+            manifest["reviewed_v7_bundle_paths"] = reviewed_bundle_paths
+            manifest["change_plan"] = plan
+            manifest["symbol_states"] = symbol_states
+            atomic_json(manifest_path, manifest)
+
         # Deliberately do not return here for CODAL acquisition/review gaps.
         # The per-symbol reconcile/adjustment stages below decide whether the
         # available evidence is sufficient and record unresolved symbols.
@@ -636,12 +715,25 @@ def run(config_path: Path, run_id: str | None = None, resume: bool = False,
                         or slug in identity_unapproved_slugs):
                     symbol_states.setdefault(slug, {"state": "BLOCKED_PREREQUISITE"})
                     continue
+                if reviewed_packet_cfg and reviewed_packet_status.get(slug) != "SUCCEEDED":
+                    symbol_states.setdefault(slug, {
+                        "state": "BLOCKED_REVIEWED_CODAL_PACKET_PENDING",
+                        "review_packet": str(render(
+                            [reviewed_packet_cfg["packet_path"]],
+                            {**common, "evidence_root": str(evidence), **symbol},
+                        )[0]),
+                    })
+                    continue
                 workspace = run_dir / "adjustment-input" / slug
                 output = run_dir / "adjustment-output" / slug
+                bundle_file = (
+                    Path(reviewed_bundle_paths[slug]) if reviewed_packet_cfg
+                    else evidence / slug / "v7-review-bundle.json"
+                )
                 ctx = {
                     **common, "evidence_root": str(evidence),
                     "symbol": symbol["symbol"], "slug": slug, "ins_code": symbol["ins_code"],
-                    "bundle_file": str(evidence / slug / "v7-review-bundle.json"),
+                    "bundle_file": str(bundle_file),
                     "raw_csv": str(evidence / slug / "raw" / f"{symbol['symbol']}_raw.csv"),
                     "workspace_dir": str(workspace), "output_dir": str(output),
                     "manifest_path": str(manifest_path),
