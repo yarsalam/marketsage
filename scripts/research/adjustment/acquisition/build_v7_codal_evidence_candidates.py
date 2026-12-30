@@ -23,11 +23,7 @@ class CandidateBuildError(ValueError):
     pass
 
 
-def load_inventory(path: Path) -> dict:
-    try:
-        payload = json.loads(path.read_text(encoding="utf-8"))
-    except (OSError, json.JSONDecodeError) as exc:
-        raise CandidateBuildError(f"cannot read verified CODAL inventory: {exc}") from exc
+def _validate_inventory(payload: object) -> dict:
     if not isinstance(payload, dict) or payload.get("schema") != SCHEMA_IN:
         raise CandidateBuildError("unsupported verified CODAL inventory schema")
     if payload.get("adjustment_factor_approved") is not False:
@@ -40,7 +36,16 @@ def load_inventory(path: Path) -> dict:
     return payload
 
 
+def load_inventory(path: Path) -> dict:
+    try:
+        payload = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError) as exc:
+        raise CandidateBuildError(f"cannot read verified CODAL inventory: {exc}") from exc
+    return _validate_inventory(payload)
+
+
 def build_candidates(inventory: dict) -> dict:
+    inventory = _validate_inventory(inventory)
     candidates = []
     seen_ids: set[str] = set()
     for number, item in enumerate(inventory["verified_evidence"], 1):
