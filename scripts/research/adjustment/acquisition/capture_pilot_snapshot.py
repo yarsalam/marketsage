@@ -160,7 +160,7 @@ def parse_chart(raw: bytes) -> list[dict]:
     # for identity encoding. Preserve the wire bytes in the raw artifact, but
     # transparently decompress for parsing.
     payload = raw
-    if raw.startswith(b"\\x1f\\x8b"):
+    if raw.startswith(bytes((0x1f, 0x8b))):
         try:
             payload = gzip.decompress(raw)
         except (OSError, EOFError) as exc:
