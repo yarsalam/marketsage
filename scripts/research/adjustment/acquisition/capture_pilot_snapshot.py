@@ -502,6 +502,7 @@ def main() -> int:
 
     output_rows = []
     for index, candidate in enumerate(rows, 1):
+        errors, warnings = [], []
         try:
             bodies, coverage, errors, warnings, artifacts = acquire_symbol(candidate, out / "raw", args.timeout, args.retries, args.pace)
             previous_artifacts = manifest.get("raw_sources", {}).get(candidate["slug"], {})
