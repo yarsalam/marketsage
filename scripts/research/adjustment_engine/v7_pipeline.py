@@ -139,7 +139,7 @@ def run(args) -> int:
     )
     by_id = {x.observation_id: x for x in observations}
     gate = EvidenceGate()
-    price_results, volume_results, cashflow_results, mechanics_results, rights_results, allocation_results, gate_audit = [], [], [], [], [], [], []
+    price_results, volume_results, cashflow_results, mechanics_results, rights_results, allocation_results, trading_results, gate_audit = [], [], [], [], [], [], [], []
     for event in events:
         linked = [by_id[x] for x in event.source_observation_ids if x in by_id]
         if len(linked) != len(event.source_observation_ids):
@@ -218,6 +218,24 @@ def run(args) -> int:
                     f"{','.join(allocation_result.reasons)}"
                 )
             allocation_results.append(allocation_result)
+
+            trading_result = gate.review_rights_trading_mechanics(
+                event, review_sources[0], decisions, evidence
+            )
+            gate_audit.append({
+                "event_id": event.event_id,
+                "observation_id": review_sources[0].observation_id,
+                "dimension": trading_result.dimension.value,
+                "approved": trading_result.approved,
+                "reasons": list(trading_result.reasons),
+                "decision_id": trading_result.decision_id,
+            })
+            if not trading_result.approved:
+                raise PipelineInputError(
+                    f"V7 rights trading gate rejected event={event.event_id}: "
+                    f"{','.join(trading_result.reasons)}"
+                )
+            trading_results.append(trading_result)
             continue
 
         if event_policy.processing_path is not ProcessingPath.PA_SC_FACTOR_GATE:
@@ -377,6 +395,25 @@ def run(args) -> int:
         } for item in allocation_results
     ], ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
 
+
+    trading_path = out / "reviewed-rights-trading-mechanics.json"
+    trading_path.write_text(json.dumps([
+        {
+            "event_id": item.approved_output.event_id,
+            "instrument_hash": item.approved_output.instrument_hash,
+            "observation_id": item.approved_output.observation_id,
+            "decision_id": item.approved_output.decision_id,
+            "rights_instrument_symbol": item.approved_output.rights_instrument_symbol,
+            "rights_instrument_ins_code": item.approved_output.rights_instrument_ins_code,
+            "trading_start_date": item.approved_output.trading_start_date.isoformat(),
+            "trading_end_date": item.approved_output.trading_end_date.isoformat(),
+            "evidence_ids": list(item.approved_output.evidence_ids),
+            "evidence_hashes": list(item.approved_output.evidence_hashes),
+            "policy_version": item.approved_output.policy_version,
+            "factor_approved": False,
+        } for item in trading_results
+    ], ensure_ascii=False, indent=2) + "\\n", encoding="utf-8")
+
     cashflows_path = out / "approved-cashflows.json"
     cashflows_path.write_text(json.dumps([
         {
@@ -435,6 +472,8 @@ def run(args) -> int:
         "reviewed_rights_subscription_mechanics": len(rights_results),
         "reviewed_rights_allocation_lifecycle_sha256": digest(allocation_path),
         "reviewed_rights_allocation_lifecycle": len(allocation_results),
+        "reviewed_rights_trading_mechanics_sha256": digest(trading_path),
+        "reviewed_rights_trading_mechanics": len(trading_results),
         "raw_rows": len(raw_rows(raw_path)), "output_rows": len(adapted.rows),
         "approved_price_factors": len(price_results), "approved_volume_factors": len(volume_results),
         "approved_cashflows": len(cashflow_results),
@@ -466,6 +505,7 @@ def publish(args) -> int:
         ("reviewed-capital-increase-mechanics.json", "reviewed_capital_increase_mechanics_sha256"),
         ("reviewed-rights-subscription-mechanics.json", "reviewed_rights_subscription_mechanics_sha256"),
         ("reviewed-rights-allocation-lifecycle.json", "reviewed_rights_allocation_lifecycle_sha256"),
+        ("reviewed-rights-trading-mechanics.json", "reviewed_rights_trading_mechanics_sha256"),
     ]
     if manifest.get("total_return_computed") is True:
         required_artifacts.extend([
@@ -479,7 +519,7 @@ def publish(args) -> int:
     target.mkdir(parents=True, exist_ok=True)
     filenames = ["adjusted-series.csv", "approved-factors.json", "approved-cashflows.json",
                  "reviewed-capital-increase-mechanics.json", "reviewed-rights-subscription-mechanics.json",
-                 "reviewed-rights-allocation-lifecycle.json", "pipeline_manifest.json"]
+                 "reviewed-rights-allocation-lifecycle.json", "reviewed-rights-trading-mechanics.json", "pipeline_manifest.json"]
     if manifest.get("total_return_computed") is True:
         filenames.extend(["total-return.csv", "total-return-audit.json"])
     for filename in filenames:
