@@ -247,3 +247,71 @@ def test_partial_capture_is_eligible_only_at_minimum_verified_row_count():
 def test_partial_capture_threshold_cannot_be_lowered_below_pilot_size():
     with pytest.raises(ValueError, match="at least 60"):
         selection_eligible(59, 59)
+
+
+def test_missing_a0_is_classified_inactive_only_with_complete_zero_activity_evidence():
+    candidate = {
+        "symbol": "TEST", "slug": "ins-123", "ins_code": "123",
+        "isin": "IRO1TEST0001", "company_name": "Test", "sector_code": "1234",
+    }
+    row = derive_row(candidate, {
+        "DAILY": [
+            {"dEven": 14051208, "qTotTran5J": 0, "qTotCap": 0,
+             "zTotTran": 0, "pClosing": 100, "pDrCotVal": 100},
+            {"dEven": 14051207, "qTotTran5J": 0, "qTotCap": 0,
+             "zTotTran": 0, "pClosing": 99, "pDrCotVal": 0},
+        ],
+        "PA": [], "SC": [],
+        "IDENTITY": {
+            "cIsin": "IRO1TEST0001",
+            "subSector": {"cSoSecVal": 1234},
+        },
+        "INFO": {
+            "insCode": "123", "lastDate": 0, "qTotTran5JAvg": 0,
+        },
+    }, date(2026, 12, 29))
+    assert row["instrument_status"] == "I"
+    assert row["last_trade_date"] == ""
+    assert row["_inactivity_evidence"] == (
+        "DAILY_ZERO_ACTIVITY_AND_INFO_ZERO_LASTDATE_AVGVOLUME"
+    )
+
+
+def test_missing_a0_with_empty_daily_remains_blocked():
+    candidate = {
+        "symbol": "TEST", "slug": "ins-123", "ins_code": "123",
+        "isin": "IRO1TEST0001", "company_name": "Test", "sector_code": "1234",
+    }
+    with pytest.raises(CaptureError, match="A0 history missing"):
+        derive_row(candidate, {
+            "DAILY": [], "PA": [], "SC": [],
+            "IDENTITY": {
+                "cIsin": "IRO1TEST0001",
+                "subSector": {"cSoSecVal": 1234},
+            },
+            "INFO": {
+                "insCode": "123", "lastDate": 0, "qTotTran5JAvg": 0,
+            },
+        }, date(2026, 12, 29))
+
+
+def test_missing_a0_with_any_daily_activity_remains_blocked():
+    candidate = {
+        "symbol": "TEST", "slug": "ins-123", "ins_code": "123",
+        "isin": "IRO1TEST0001", "company_name": "Test", "sector_code": "1234",
+    }
+    with pytest.raises(CaptureError, match="A0 history missing"):
+        derive_row(candidate, {
+            "DAILY": [{
+                "dEven": 14051208, "qTotTran5J": 1, "qTotCap": 100,
+                "zTotTran": 1, "pClosing": 100, "pDrCotVal": 100,
+            }],
+            "PA": [], "SC": [],
+            "IDENTITY": {
+                "cIsin": "IRO1TEST0001",
+                "subSector": {"cSoSecVal": 1234},
+            },
+            "INFO": {
+                "insCode": "123", "lastDate": 0, "qTotTran5JAvg": 0,
+            },
+        }, date(2026, 12, 29))
