@@ -175,6 +175,9 @@ def read_config(path: Path) -> dict:
     for name in ("codal", "tsetmc"):
         if not cfg.get("collectors", {}).get(name, {}).get("argv"):
             raise PipelineError(f"collectors.{name}.argv is required")
+    codal_processing = cfg.get("codal_document_processing")
+    if codal_processing is not None and not codal_processing.get("argv"):
+        raise PipelineError("codal_document_processing.argv is required when configured")
     return cfg
 
 
@@ -580,6 +583,33 @@ def run(config_path: Path, run_id: str | None = None, resume: bool = False,
                          "identity_fingerprints": identity_hashes,
                          "symbol_states": symbol_states,
                          "review_approval_file": str(approval_path), "change_plan": plan})
+
+        # Optional, resumable CODAL document-processing stage. Its output is a
+        # review artifact only; it is not wired into V7 approvals or factors.
+        codal_processing = cfg.get("codal_document_processing")
+        if codal_processing:
+            processing_output = run_dir / "processed" / "codal"
+            processing_ctx = {
+                **common,
+                "codal_output_dir": str(codal_output),
+                "codal_processing_dir": str(processing_output),
+                "codal_snapshot_sha256": codal_hash,
+            }
+            try:
+                run_stage(
+                    manifest, "codal_document_processing",
+                    render(codal_processing["argv"], processing_ctx),
+                    processing_output, root, manifest_path, history,
+                    int(codal_processing.get("timeout_seconds", timeout)),
+                    bool(codal_processing.get("resume_safe", True)),
+                    resume, False, fail_run=False,
+                )
+                plan["codal_document_processing_status"] = "SUCCEEDED"
+            except StageExecutionError as exc:
+                plan["codal_document_processing_status"] = "FAILED"
+                plan["codal_document_processing_error"] = str(exc)
+            manifest["change_plan"] = plan
+            atomic_json(manifest_path, manifest)
 
         # Deliberately do not return here for CODAL acquisition/review gaps.
         # The per-symbol reconcile/adjustment stages below decide whether the
