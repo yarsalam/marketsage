@@ -10,6 +10,7 @@ from __future__ import annotations
 import argparse
 import csv
 import hashlib
+import gzip
 import json
 import re
 import time
@@ -155,7 +156,19 @@ def unwrap_json(raw: bytes, key: str, expected: type):
 
 
 def parse_chart(raw: bytes) -> list[dict]:
-    text = raw.decode("utf-8-sig").strip()
+    # The members endpoint may return a gzip body even when the request asks
+    # for identity encoding. Preserve the wire bytes in the raw artifact, but
+    # transparently decompress for parsing.
+    payload = raw
+    if raw.startswith(b"\\x1f\\x8b"):
+        try:
+            payload = gzip.decompress(raw)
+        except (OSError, EOFError) as exc:
+            raise CaptureError(f"chart response has invalid gzip payload: {exc}") from exc
+    try:
+        text = payload.decode("utf-8-sig").strip()
+    except UnicodeDecodeError as exc:
+        raise CaptureError(f"chart response is not UTF-8 after decompression: {exc}") from exc
     if not text or "<html" in text[:500].lower():
         raise CaptureError("chart response is empty or HTML")
     result = []
