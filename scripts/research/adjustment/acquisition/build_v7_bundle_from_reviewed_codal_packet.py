@@ -229,7 +229,7 @@ def build_v7_bundle_from_review_packet(
             "payload_sha256": _sha(row.get("payload_sha256"), "linked observation.payload_sha256"),
             "source_locator": _text(row.get("source_locator"), "linked observation.source_locator"),
             "native_key": str(row.get("native_key") or ""),
-            "native_id_usable": row.get("native_id_usable", True),
+            "native_id_usable": native_id_usable,
         })
 
     evidence_ids = {row["evidence_id"] for row in evidence}
