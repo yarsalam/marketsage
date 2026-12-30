@@ -73,7 +73,7 @@ def _validate_decisions(decisions: Any, evidence_ids: set[str], reviewer: str, e
         actor = _text(row.get("actor"), f"decision {index}.actor")
         rationale = _text(row.get("rationale"), f"decision {index}.rationale")
         refs = row.get("evidence_ids")
-        if not isinstance(refs, list) or len(refs) != len(set(refs)) or not refs:
+        if not isinstance(refs, list) or not refs or any(not isinstance(ref, str) for ref in refs) or len(refs) != len(set(refs)):
             raise ReviewedPacketError(f"decision {decision_id} requires unique evidence_ids")
         unknown = sorted(set(refs) - evidence_ids)
         if unknown:
@@ -96,8 +96,8 @@ def _validate_decisions(decisions: Any, evidence_ids: set[str], reviewer: str, e
     # The adapter never upgrades outcomes. Every MANUALLY_VERIFIED record must
     # explicitly be authored by the named reviewer, not by the extractor.
     for row in result:
-        if row["outcome"] == DecisionOutcome.MANUALLY_VERIFIED.value and not row["actor"]:
-            raise ReviewedPacketError("MANUALLY_VERIFIED decision requires an actor")
+        if row["outcome"] == DecisionOutcome.MANUALLY_VERIFIED.value and row["actor"] != reviewer:
+            raise ReviewedPacketError("MANUALLY_VERIFIED decision actor must match the named reviewer")
     return result
 
 
@@ -122,9 +122,12 @@ def build_v7_bundle_from_review_packet(
 
     reviewer = _text(submission.get("reviewer"), "reviewer")
     reviewed_at = _aware_datetime(submission.get("reviewed_at"), "reviewed_at")
+    reviewed_at_dt = datetime.fromisoformat(reviewed_at)
     if submission.get("content_authenticity") is not True:
         raise ReviewedPacketError("content_authenticity must be explicitly true after human review")
     retrieved_at = _aware_datetime(submission.get("retrieved_at"), "retrieved_at")
+    if datetime.fromisoformat(retrieved_at) > reviewed_at_dt:
+        raise ReviewedPacketError("retrieved_at cannot be later than reviewed_at")
     publisher = _text(submission.get("publisher"), "publisher")
 
     raw_instrument = submission.get("instrument")
@@ -167,7 +170,7 @@ def build_v7_bundle_from_review_packet(
 
     linked_ids = source_link.get("linked_observation_ids")
     if not isinstance(linked_ids, list) or observation_id not in linked_ids or len(linked_ids) != len(set(linked_ids)):
-        raise ReviewedPacketError("source_link must include the CODAL observation exactly once")
+        raise ReviewedPacketError("source_link IDs must exactly match included V7 observations and include the CODAL observation once")
     if quality.get("status") != "ACCEPTED" or quality.get("quarantined") is not False:
         raise ReviewedPacketError("evidence quality must be explicitly ACCEPTED and not quarantined")
     quality_refs = quality.get("evidence_ids")
@@ -202,6 +205,16 @@ def build_v7_bundle_from_review_packet(
         if not isinstance(row, dict):
             raise ReviewedPacketError("linked observation must be an object")
         kind = _text(row.get("source_kind"), "linked observation source_kind")
+        linked_provider_date = row.get("provider_date")
+        if not isinstance(linked_provider_date, str) or not linked_provider_date:
+            raise ReviewedPacketError("linked observation.provider_date must be an ISO date")
+        try:
+            date.fromisoformat(linked_provider_date)
+        except ValueError:
+            raise ReviewedPacketError("linked observation.provider_date must be an ISO date") from None
+        native_id_usable = row.get("native_id_usable")
+        if not isinstance(native_id_usable, bool):
+            raise ReviewedPacketError("linked observation.native_id_usable must be boolean")
         try:
             SourceKind(kind)
         except ValueError:
@@ -277,8 +290,16 @@ def build_v7_bundle_from_review_packet(
 
     if not any(row["dimension"] == "EVENT_CLASSIFICATION" and row["payload"].get("event_type") == event_type for row in decisions):
         raise ReviewedPacketError("EVENT_CLASSIFICATION decision payload must match reviewed event_type")
-    if not any(row["dimension"] == "SOURCE_LINK" for row in decisions):
+    source_link_decisions = [row for row in decisions if row["dimension"] == "SOURCE_LINK"]
+    if not source_link_decisions:
         raise ReviewedPacketError("explicit SOURCE_LINK decision is required")
+    if not any(
+        row["subject_id"] == event_id
+        and row["payload"].get("event_id") == event_id
+        and row["payload"].get("observation_id") in linked_ids
+        for row in source_link_decisions
+    ):
+        raise ReviewedPacketError("SOURCE_LINK decision must bind this event to an included observation")
     if not any(row["dimension"] == "EVIDENCE_QUALITY" for row in decisions):
         raise ReviewedPacketError("explicit EVIDENCE_QUALITY decision is required")
 
