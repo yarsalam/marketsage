@@ -161,9 +161,13 @@ def run(args) -> int:
 
             if event_policy.processing_path is ProcessingPath.CASHFLOW_GATE:
                 matches = [o for o in linked if o.source_kind in {SourceKind.CODAL, SourceKind.ISSUER_NOTICE}]
-                if len(matches) != 1:
+                if not matches:
                     raise PipelineInputError(
                         f"Cash dividend {event.event_id} requires exactly one CODAL/ISSUER_NOTICE observation"
+                    )
+                if len(matches) > 1:
+                    raise PipelineInputError(
+                        f"Cash dividend {event.event_id} has multiple CODAL/ISSUER_NOTICE observations"
                     )
                 result = gate.approve_cashflow(event, matches[0], decisions, evidence)
                 gate_audit.append({
@@ -183,10 +187,14 @@ def run(args) -> int:
                     item for item in linked
                     if item.source_kind in {SourceKind.CODAL, SourceKind.ISSUER_NOTICE}
                 ]
-                if len(review_sources) != 1:
+                if not review_sources:
                     raise PipelineInputError(
                         f"Rights event {event.event_id} requires exactly one "
                         "CODAL/ISSUER_NOTICE review observation"
+                    )
+                if len(review_sources) > 1:
+                    raise PipelineInputError(
+                        f"Rights event {event.event_id} has multiple CODAL/ISSUER_NOTICE review observations"
                     )
                 rights_result = gate.review_rights_subscription_mechanics(
                     event, review_sources[0], decisions, evidence
@@ -256,10 +264,14 @@ def run(args) -> int:
                     item for item in linked
                     if item.source_kind in {SourceKind.CODAL, SourceKind.ISSUER_NOTICE}
                 ]
-                if len(mechanics_sources) != 1:
+                if not mechanics_sources:
                     raise PipelineInputError(
                         f"Capital increase {event.event_id} requires exactly one "
                         "CODAL/ISSUER_NOTICE mechanics observation"
+                    )
+                if len(mechanics_sources) > 1:
+                    raise PipelineInputError(
+                        f"Capital increase {event.event_id} has multiple CODAL/ISSUER_NOTICE mechanics observations"
                     )
                 mechanics_result = gate.review_capital_increase_mechanics(
                     event, mechanics_sources[0], decisions, evidence
