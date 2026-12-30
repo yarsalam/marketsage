@@ -24,7 +24,7 @@ _NUMERIC = re.compile(_NUMBER)
 # The label is deliberately required. Unlabelled numbers are not assigned an
 # economic meaning by this extractor.
 _FIELD_PATTERNS: tuple[tuple[str, str], ...] = (
-    ("capital_before", r"(?:سرمایه\s+(?:قبلی|قبل\s+از\s+افزایش)|سرمایه\s+فعلی)"),
+    ("capital_before", r"(?:سرمایه\s+(?:قبلی|قبل\s+از\s+افزایش))"),
     ("capital_after", r"(?:سرمایه\s+(?:جدید|پس\s+از\s+افزایش|نهایی)|سرمایه\s+شرکت\s+پس)"),
     ("share_count", r"(?:تعداد\s+سهام|سهام\s+منتشره|تعداد\s+کل\s+سهام)"),
     ("nominal_value", r"(?:ارزش\s+اسمی\s+(?:هر\s+)?سهم|مبلغ\s+اسمی\s+(?:هر\s+)?سهم)"),
@@ -115,7 +115,7 @@ def extract_economic_claims(bundle: dict[str, Any]) -> dict[str, Any]:
                         "quote_offsets": [quote_start, quote_end],
                     },
                     "extraction_method": "label_nearby_numeric_rule",
-                    "confidence": "MEDIUM",
+                    "confidence": "LOW",
                     "review_status": "PENDING",
                     "verified": False,
                 })
