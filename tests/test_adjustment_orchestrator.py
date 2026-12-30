@@ -318,3 +318,57 @@ def test_codal_failure_does_not_prevent_tsetmc_acquisition(tmp_path, monkeypatch
     assert result["change_plan"]["recalculation_blocked_by_review"] is False
     assert "tsetmc:foolad" in result["source_directories"]
     assert result["stages"]["tsetmc:foolad"]["status"] == "SUCCEEDED"
+
+
+def test_optional_codal_document_processing_stage_is_resumable_and_review_only(tmp_path, monkeypatch):
+    root = tmp_path / "repo"
+    root.mkdir()
+    evidence = root / "evidence"
+    canonical = evidence / "foolad" / "identity.json"
+    canonical.parent.mkdir(parents=True)
+    canonical.write_text('{"insCode":"123"}', encoding="utf-8")
+    config_path = root / "orchestrator.json"
+    config_path.write_text(json.dumps({
+        "schema_version": 1,
+        "repo_root": ".",
+        "evidence_root": "evidence",
+        "run_root": "runs",
+        "symbols": [{"symbol": "فولاد", "slug": "foolad", "ins_code": "123"}],
+        "collectors": {
+            "codal": {"argv": ["codal"], "resume_safe": True},
+            "tsetmc": {"argv": ["tsetmc"], "resume_safe": True},
+        },
+        "codal_document_processing": {
+            "resume_safe": True,
+            "argv": [
+                "python3", "process_codal_collector_run.py",
+                "--collector-root", "{codal_output_dir}",
+                "--run-id", "{run_id}",
+                "--collector-sha256", "{codal_snapshot_sha256}",
+                "--output-dir", "{codal_processing_dir}",
+            ],
+        },
+        "identity_glob": "*identity*.json",
+    }, ensure_ascii=False), encoding="utf-8")
+
+    calls = []
+
+    def fake_run_stage(manifest, name, argv, output, *_args, **_kwargs):
+        calls.append((name, argv))
+        output.mkdir(parents=True, exist_ok=True)
+        if name == "tsetmc:foolad":
+            (output / "identity.json").write_text('{"insCode":"123"}', encoding="utf-8")
+        else:
+            (output / "artifact.json").write_text('{"review_only":true}', encoding="utf-8")
+        manifest.setdefault("stages", {})[name] = {"status": "SUCCEEDED"}
+
+    monkeypatch.setattr(orchestrator, "run_stage", fake_run_stage)
+    result = orchestrator.run(config_path, run_id="codal-processing-test")
+
+    names = [name for name, _argv in calls]
+    assert names == ["codal", "tsetmc:foolad", "codal_document_processing"]
+    processing_argv = dict((name, argv) for name, argv in calls)["codal_document_processing"]
+    assert "--collector-sha256" in processing_argv
+    assert result["change_plan"]["codal_document_processing_status"] == "SUCCEEDED"
+    assert result["stages"]["codal_document_processing"]["status"] == "SUCCEEDED"
+    assert result["stages"]["codal_document_processing"]["argv"] == processing_argv
