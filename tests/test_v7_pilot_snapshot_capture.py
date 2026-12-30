@@ -186,11 +186,32 @@ def test_live_sector_mismatch_is_rejected():
         "A0": [{"date": date(2026, 12, 27), "volume": 1, "close": 10}],
         "A1": [{"date": date(2026, 12, 27), "volume": 1, "close": 10}],
         "DAILY": [], "PA": [], "SC": [],
-        "IDENTITY": {"cIsin": "IRO1TEST0001", "cSecVal": "9999"},
+        "IDENTITY": {
+            "cIsin": "IRO1TEST0001", "subSector": {"cSoSecVal": 9999},
+        },
         "INFO": {"insCode": "123", "zTitad": 1000},
     }
     with pytest.raises(CaptureError, match="sector code differs"):
         derive_row(candidate, bodies, date(2026, 12, 27))
+
+
+def test_live_subsector_integer_is_zero_padded_and_sector_group_is_not_compared():
+    candidate = {
+        "symbol": "سيمرغ", "slug": "ins-123", "ins_code": "123",
+        "isin": "IRO1TEST0001", "company_name": "Test", "sector_code": "0122",
+    }
+    a0 = [{"date": date(2026, 12, 27), "volume": 1, "close": 10}]
+    row = derive_row(candidate, {
+        "A0": a0, "A1": a0, "DAILY": [], "PA": [], "SC": [],
+        "IDENTITY": {
+            "cIsin": "IRO1TEST0001",
+            "sector": {"cSecVal": "01 "},
+            "subSector": {"cSoSecVal": 122},
+        },
+        "INFO": {"insCode": "123", "zTitad": 1000,
+                 "sector": {"cSecVal": "01 "}},
+    }, date(2026, 12, 27))
+    assert row["sector_code"] == "0122"
 
 
 def test_live_nested_subsector_matches_catalog_sector_code():
