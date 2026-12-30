@@ -137,7 +137,7 @@ def test_acquire_symbol_refetches_invalid_cached_a0_and_preserves_original(tmp_p
     assert archived[0].read_bytes() == b"<html>temporary block</html>"
 
 
-def test_identity_cisin_conflict_is_retained_when_instrument_id_matches():
+def test_identity_isin_conflict_is_retained_when_info_ins_code_matches():
     candidate = {
         "symbol": "آباد", "slug": "ins-59612098290740355",
         "ins_code": "59612098290740355", "isin": "IRO1ABAD0001",
@@ -147,7 +147,7 @@ def test_identity_cisin_conflict_is_retained_when_instrument_id_matches():
     row = derive_row(candidate, {
         "A0": a0, "A1": a0, "DAILY": [], "PA": [], "SC": [],
         "IDENTITY": {
-            "instrumentID": "59612098290740355",
+            "instrumentID": "IRO1ABAD0002",
             "cIsin": "IRO1ABAD0002",
             "subSector": {"cSoSecVal": 5510},
         },
@@ -156,24 +156,25 @@ def test_identity_cisin_conflict_is_retained_when_instrument_id_matches():
     assert row["_identity_verified"] is True
     assert row["_identity_isin_reported"] == "IRO1ABAD0002"
     assert row["_identity_isin_matches_catalog"] is False
-    assert row["_identity_instrument_id"] == "59612098290740355"
+    assert row["_identity_endpoint_instrument_id"] == "IRO1ABAD0002"
 
 
-def test_identity_instrument_id_mismatch_is_rejected():
+def test_identity_instrument_id_is_isin_not_numeric_ins_code():
     candidate = {
         "symbol": "TEST", "slug": "ins-123", "ins_code": "123",
         "isin": "IRO1TEST0001", "company_name": "Test", "sector_code": "1234",
     }
     a0 = [{"date": date(2026, 12, 27), "volume": 1, "close": 10}]
-    with pytest.raises(CaptureError, match="instrumentID mismatch"):
-        derive_row(candidate, {
-            "A0": a0, "A1": a0, "DAILY": [], "PA": [], "SC": [],
-            "IDENTITY": {
-                "instrumentID": "999", "cIsin": "IRO1TEST0001",
-                "subSector": {"cSoSecVal": 1234},
-            },
-            "INFO": {"insCode": "123", "zTitad": 1000},
-        }, date(2026, 12, 27))
+    row = derive_row(candidate, {
+        "A0": a0, "A1": a0, "DAILY": [], "PA": [], "SC": [],
+        "IDENTITY": {
+            "instrumentID": "IRO1TEST0001", "cIsin": "IRO1TEST0001",
+            "insCode": "0", "subSector": {"cSoSecVal": 1234},
+        },
+        "INFO": {"insCode": "123", "zTitad": 1000},
+    }, date(2026, 12, 27))
+    assert row["_identity_verified"] is True
+    assert row["_identity_endpoint_instrument_id"] == "IRO1TEST0001"
 
 
 def test_live_sector_mismatch_is_rejected():
