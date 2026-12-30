@@ -76,6 +76,10 @@ jobs:
             scripts/research/adjustment/acquisition/test_inventory_codal_pdf.py \
             tests/test_codal_pdf_text_extraction.py \
             tests/test_codal_economic_claim_extraction.py \
+            tests/test_codal_claim_review_packet_attachment.py \\
+            tests/test_v7_codal_evidence_candidates.py \\
+            tests/test_v7_codal_review_packet.py \\
+            tests/test_codal_evidence_index_verification.py \\
             tests/test_adjustment_orchestrator.py \
             tests/test_pa_sc_validation.py \
             tests/test_v6_core.py \
