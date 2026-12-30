@@ -90,7 +90,7 @@ def parse_last_day(text: str) -> date:
     )
     normalized = text.translate(translation)
     matches = re.findall(
-        r"(?<!\\d)(1[34]\\d{2})[./-]?([01]?\\d)[./-]?([0-3]?\\d)(?!\\d)",
+        r"(?<!\d)(1[34]\d{2})[./-]?([01]?\d)[./-]?([0-3]?\d)(?!\d)",
         normalized,
     )
     if not matches:
