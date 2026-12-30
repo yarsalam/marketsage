@@ -16,6 +16,8 @@ on:
       - "scripts/research/adjustment/acquisition/**"
       - "scripts/research/adjustment_orchestrator.py"
       - "tests/test_adjustment_orchestrator.py"
+      - "tests/test_verified_inventory_from_codal_collector.py"
+      - "tests/test_codal_document_processing_pipeline.py"
       - "tests/test_foolad_v4_committed_replay.py"
       - "tests/test_foolad_codal_event_reconciliation.py"
       - "scripts/research/adjustment/acquisition/test_inventory_codal_pdf.py"
@@ -36,6 +38,8 @@ on:
       - "scripts/research/adjustment/acquisition/**"
       - "scripts/research/adjustment_orchestrator.py"
       - "tests/test_adjustment_orchestrator.py"
+      - "tests/test_verified_inventory_from_codal_collector.py"
+      - "tests/test_codal_document_processing_pipeline.py"
       - "tests/test_foolad_v4_committed_replay.py"
       - "tests/test_foolad_codal_event_reconciliation.py"
       - "tests/test_pa_sc_validation.py"
@@ -78,6 +82,7 @@ jobs:
             tests/test_codal_economic_claim_extraction.py \
             tests/test_codal_claim_review_packet_attachment.py \
             tests/test_codal_document_processing_pipeline.py \
+            tests/test_verified_inventory_from_codal_collector.py \
             tests/test_v7_codal_evidence_candidates.py \
             tests/test_v7_codal_review_packet.py \
             tests/test_codal_evidence_index_verification.py \
