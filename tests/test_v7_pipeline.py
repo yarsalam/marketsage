@@ -492,7 +492,7 @@ def test_v7_pipeline_isolates_unresolved_event_and_refuses_partial_publish(tmp_p
     })
     data["events"].append({
         "event_id": "evt-rights-gap", "event_type": "RIGHTS_ISSUE",
-        "source_observation_ids": ["codal-rights-gap"], "typed_dates": [],
+        "source_observation_ids": ["pa1"], "typed_dates": [],
     })
     bundle.write_text(json.dumps(data, ensure_ascii=False), encoding="utf-8")
     workspace = tmp_path / "partial-workspace"
