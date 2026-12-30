@@ -14,7 +14,7 @@ from scripts.research.adjustment.acquisition.process_verified_codal_documents im
 )
 
 
-def process_collector_run(collector_root: Path, run_id: str, output_dir: Path) -> dict:
+def process_collector_run(collector_root: Path, run_id: str, output_dir: Path, collector_sha256: str | None = None) -> dict:
     inventory = build_inventory(collector_root, run_id)
     output_dir.mkdir(parents=True, exist_ok=True)
     inventory_path = output_dir / "verified-inventory.json"
@@ -25,6 +25,7 @@ def process_collector_run(collector_root: Path, run_id: str, output_dir: Path) -
     result = process_verified_inventory(inventory, collector_root, output_dir)
     result["verified_inventory_file"] = str(inventory_path)
     result["collector_run_id"] = run_id
+    result["collector_snapshot_sha256"] = collector_sha256
     return result
 
 
@@ -32,11 +33,13 @@ def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--collector-root", type=Path, required=True)
     parser.add_argument("--run-id", required=True)
+    parser.add_argument("--collector-sha256", default=None)
     parser.add_argument("--output-dir", type=Path, required=True)
     args = parser.parse_args()
-    result = process_collector_run(args.collector_root, args.run_id, args.output_dir)
+    result = process_collector_run(args.collector_root, args.run_id, args.output_dir, args.collector_sha256)
     print(json.dumps({
         "collector_run_id": result["collector_run_id"],
+        "collector_snapshot_sha256": result["collector_snapshot_sha256"],
         "verified_file_count": result["input_verified_file_count"],
         "processed_file_count": result["processed_file_count"],
         "claim_document_count": result["claim_document_count"],
