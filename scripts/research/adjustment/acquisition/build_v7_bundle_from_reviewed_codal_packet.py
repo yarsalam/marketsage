@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import hashlib
 from datetime import datetime
 from pathlib import Path
 from typing import Any
@@ -339,9 +340,15 @@ def main() -> int:
     parser.add_argument("--symbol", required=True)
     parser.add_argument("--ins-code", required=True)
     parser.add_argument("--output", type=Path, required=True)
+    parser.add_argument("--expected-packet-sha256", default=None)
     args = parser.parse_args()
-    packet = json.loads(args.review_packet.read_text(encoding="utf-8"))
+    packet_bytes = args.review_packet.read_bytes()
+    packet_sha256 = hashlib.sha256(packet_bytes).hexdigest()
+    if args.expected_packet_sha256 and packet_sha256 != args.expected_packet_sha256:
+        raise ReviewedPacketError("review packet file SHA-256 does not match expected fingerprint")
+    packet = json.loads(packet_bytes.decode("utf-8"))
     result = build_v7_bundle_from_review_packet(packet, args.symbol, args.ins_code)
+    result["provenance"]["review_packet_file_sha256"] = packet_sha256
     args.output.parent.mkdir(parents=True, exist_ok=True)
     args.output.write_text(json.dumps(result, ensure_ascii=False, indent=2, sort_keys=True) + "\n", encoding="utf-8")
     print(json.dumps({
