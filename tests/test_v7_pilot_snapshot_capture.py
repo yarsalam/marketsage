@@ -15,6 +15,21 @@ def test_jalali_conversion_known_market_date():
 def test_parse_last_possible_trading_day():
     assert parse_last_day("14051208;14051207") == jalali_to_gregorian(1405, 12, 8)
 
+@pytest.mark.parametrize("payload", [
+    "1405/12/08",
+    "1405-12-08",
+    "۱۴۰۵/۱۲/۰۸",
+    "١٤٠٥-١٢-٠٨",
+    "LastPossibleDeven=14051208;14051207",
+])
+def test_parse_last_possible_trading_day_format_variants(payload):
+    assert parse_last_day(payload) == jalali_to_gregorian(1405, 12, 8)
+
+
+def test_parse_last_possible_trading_day_reports_unrecognized_payload():
+    with pytest.raises(CaptureError, match="response preview"):
+        parse_last_day("<html>blocked</html>")
+
 
 def test_chart_parser_rejects_html():
     with pytest.raises(CaptureError, match="empty or HTML"):
