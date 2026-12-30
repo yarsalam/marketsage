@@ -287,6 +287,7 @@ def derive_row(candidate: dict, bodies: dict, as_of: date) -> dict:
 
     # Identity and sector must be explicitly verified before a symbol enters the snapshot.
     provider_isin = first_value(identity, ("cIsin", "cisin", "ISIN"))
+    provider_instrument_id = first_value(identity, ("instrumentID", "instrumentId", "instrumentId"))
     provider_code = first_value(info, ("insCode", "inscode", "InsCode")) or first_value(identity, ("insCode", "inscode", "InsCode"))
     identity_subsector = identity.get("subSector") if isinstance(identity.get("subSector"), dict) else {}
     info_subsector = info.get("subSector") if isinstance(info.get("subSector"), dict) else {}
@@ -296,12 +297,28 @@ def derive_row(candidate: dict, bodies: dict, as_of: date) -> dict:
         or first_value(identity, ("cSoSecVal", "csosecval", "subSectorCode", "cSecVal", "csecval", "sectorCode"))
         or first_value(info, ("cSoSecVal", "csosecval", "subSectorCode", "cSecVal", "csecval", "sectorCode"))
     )
-    if provider_isin and str(provider_isin).strip() != candidate["isin"]:
-        raise CaptureError("TSETMC identity ISIN mismatch")
+    # TSETMC's identity endpoint can expose a cIsin value that differs from
+    # the ISIN carried by the instruments.csv row for the very same
+    # instrumentID. Treat instrumentID as the endpoint's primary identity key;
+    # retain the cIsin discrepancy as an explicit warning instead of silently
+    # rewriting the catalog or discarding an otherwise code-verified listing.
+    if provider_instrument_id and str(provider_instrument_id).strip() != candidate["ins_code"]:
+        raise CaptureError(
+            "TSETMC identity instrumentID mismatch: "
+            f"catalog={candidate['ins_code']!r}, provider={str(provider_instrument_id).strip()!r}"
+        )
     if provider_code and str(provider_code).strip() != candidate["ins_code"]:
-        raise CaptureError("TSETMC identity insCode mismatch")
-    if not provider_isin or not provider_code:
-        raise CaptureError("TSETMC identity/info responses lack explicit ISIN/insCode verification")
+        raise CaptureError(
+            "TSETMC identity insCode mismatch: "
+            f"catalog={candidate['ins_code']!r}, provider={str(provider_code).strip()!r}"
+        )
+    if not provider_code or not (provider_instrument_id or provider_isin):
+        raise CaptureError("TSETMC identity/info responses lack explicit instrument identity verification")
+    if provider_isin and str(provider_isin).strip() != candidate["isin"] and not provider_instrument_id:
+        raise CaptureError(
+            "TSETMC identity ISIN mismatch without matching instrumentID: "
+            f"catalog={candidate['isin']!r}, provider={str(provider_isin).strip()!r}"
+        )
     if not provider_sector:
         raise CaptureError("TSETMC identity/info responses lack a verifiable sector code")
     if str(provider_sector).strip() != candidate["sector_code"]:
@@ -381,6 +398,9 @@ def derive_row(candidate: dict, bodies: dict, as_of: date) -> dict:
         "_codal_records_observed": len(codal),
         "_a0_a1_rows_equal": a1_aligned,
         "_identity_verified": True,
+        "_identity_isin_reported": str(provider_isin).strip() if provider_isin else "",
+        "_identity_isin_matches_catalog": bool(provider_isin and str(provider_isin).strip() == candidate["isin"]),
+        "_identity_instrument_id": str(provider_instrument_id).strip() if provider_instrument_id else "",
     }
 
 
@@ -450,6 +470,14 @@ def main() -> int:
             derived = derive_row(candidate, bodies, as_of)
             derived["_capture_errors"] = errors
             derived["_capture_warnings"] = warnings
+            if (derived.get("_identity_isin_reported")
+                    and not derived.get("_identity_isin_matches_catalog")):
+                warnings.append(
+                    "IDENTITY: cIsin differs from catalog while instrumentID matches; "
+                    f"catalog={candidate['isin']!r}, provider={derived['_identity_isin_reported']!r}, "
+                    f"instrumentID={derived['_identity_instrument_id']!r}"
+                )
+                derived["_capture_warnings"] = warnings
             if derived["instrument_status"] == "A":
                 output_rows.append(derived)
                 manifest["inactive"] = sorted(set(manifest.get("inactive", [])) - {candidate["slug"]})
