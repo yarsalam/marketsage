@@ -320,7 +320,7 @@ def derive_row(candidate: dict, bodies: dict, as_of: date) -> dict:
     # Identity and sector must be explicitly verified before a symbol enters the snapshot.
     provider_isin = first_value(identity, ("cIsin", "cisin", "ISIN"))
     provider_instrument_id = first_value(identity, ("instrumentID", "instrumentId", "instrumentId"))
-    provider_code = first_value(info, ("insCode", "inscode", "InsCode")) or first_value(identity, ("insCode", "inscode", "InsCode"))
+    provider_code = first_value(info, ("insCode", "inscode", "InsCode"))
     identity_subsector = identity.get("subSector") if isinstance(identity.get("subSector"), dict) else {}
     info_subsector = info.get("subSector") if isinstance(info.get("subSector"), dict) else {}
     provider_sector = (
@@ -329,16 +329,11 @@ def derive_row(candidate: dict, bodies: dict, as_of: date) -> dict:
         or first_value(identity, ("cSoSecVal", "csosecval", "subSectorCode", "cSecVal", "csecval", "sectorCode"))
         or first_value(info, ("cSoSecVal", "csosecval", "subSectorCode", "cSecVal", "csecval", "sectorCode"))
     )
-    # TSETMC's identity endpoint can expose a cIsin value that differs from
-    # the ISIN carried by the instruments.csv row for the very same
-    # instrumentID. Treat instrumentID as the endpoint's primary identity key;
-    # retain the cIsin discrepancy as an explicit warning instead of silently
-    # rewriting the catalog or discarding an otherwise code-verified listing.
-    if provider_instrument_id and str(provider_instrument_id).strip() != candidate["ins_code"]:
-        raise CaptureError(
-            "TSETMC identity instrumentID mismatch: "
-            f"catalog={candidate['ins_code']!r}, provider={str(provider_instrument_id).strip()!r}"
-        )
+    # On the live TSETMC GetInstrumentIdentity endpoint, instrumentID is
+    # observed as an ISIN-like string (often identical to cIsin), while the
+    # endpoint's insCode may be the sentinel "0". Never compare instrumentID
+    # with the numeric catalog ins_code. Verify the numeric key only through
+    # GetInstrumentInfo.insCode and retain endpoint identity strings as evidence.
     if provider_code and str(provider_code).strip() != candidate["ins_code"]:
         raise CaptureError(
             "TSETMC identity insCode mismatch: "
@@ -432,7 +427,7 @@ def derive_row(candidate: dict, bodies: dict, as_of: date) -> dict:
         "_identity_verified": True,
         "_identity_isin_reported": str(provider_isin).strip() if provider_isin else "",
         "_identity_isin_matches_catalog": bool(provider_isin and str(provider_isin).strip() == candidate["isin"]),
-        "_identity_instrument_id": str(provider_instrument_id).strip() if provider_instrument_id else "",
+        "_identity_endpoint_instrument_id": str(provider_instrument_id).strip() if provider_instrument_id else "",
     }
 
 
@@ -506,9 +501,9 @@ def main() -> int:
             if (derived.get("_identity_isin_reported")
                     and not derived.get("_identity_isin_matches_catalog")):
                 warnings.append(
-                    "IDENTITY: cIsin differs from catalog while instrumentID matches; "
+                    "IDENTITY: endpoint ISIN differs from catalog while INFO.insCode matches; "
                     f"catalog={candidate['isin']!r}, provider={derived['_identity_isin_reported']!r}, "
-                    f"instrumentID={derived['_identity_instrument_id']!r}"
+                    f"endpoint_instrumentID={derived['_identity_endpoint_instrument_id']!r}"
                 )
                 derived["_capture_warnings"] = warnings
             if derived["instrument_status"] == "A":
