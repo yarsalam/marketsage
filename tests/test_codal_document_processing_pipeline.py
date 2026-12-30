@@ -101,10 +101,15 @@ def test_hash_mismatch_isolated_and_other_documents_continue(tmp_path, monkeypat
     )
 
     result = pipeline.process_verified_inventory(inventory, root, tmp_path / "out")
-    assert result["status_counts"]["FAILED"] == 2
+    # Only the tampered second PDF should fail. The first PDF must still be
+    # processed, and the third (HTML) is a manual-review item, not a failure.
+    assert result["status_counts"]["FAILED"] == 1
+    assert result["status_counts"]["CLAIMS_PENDING_HUMAN_REVIEW"] == 1
+    assert result["status_counts"]["MANUAL_REVIEW_REQUIRED"] == 1
     assert result["total_claim_count"] == 1
     failed = [x for x in result["documents"] if x["status"] == "FAILED"]
-    assert any("SOURCE_SHA256_MISMATCH" in x["error"] for x in failed)
+    assert len(failed) == 1
+    assert "SOURCE_SHA256_MISMATCH" in failed[0]["error"]
 
 
 def test_rejects_inventory_that_claims_factor_approval(tmp_path):
