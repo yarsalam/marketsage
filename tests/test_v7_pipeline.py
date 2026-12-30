@@ -22,6 +22,10 @@ def bundle_data():
              "sha256": "d" * 64, "retrieved_at": "2026-01-01T00:00:00+00:00"},
             {"evidence_id": "ecomponent", "source_kind": "CODAL", "locator": "codal://retained-earnings",
              "sha256": "e" * 64, "retrieved_at": "2026-01-01T00:00:00+00:00"},
+            {"evidence_id": "e-paid-shares", "source_kind": "CODAL", "locator": "codal://paid-shares",
+             "sha256": "1" * 64, "retrieved_at": "2026-01-01T00:00:00+00:00"},
+            {"evidence_id": "e-free-shares", "source_kind": "CODAL", "locator": "codal://free-shares",
+             "sha256": "2" * 64, "retrieved_at": "2026-01-01T00:00:00+00:00"},
         ],
         "observations": [
             {"observation_id": "pa1", "source_kind": "PA", "provider_date": "2024-01-02",
@@ -60,6 +64,15 @@ def bundle_data():
                          "components": [{"source": "RETAINED_EARNINGS",
                                          "amount": "300000000000",
                                          "evidence_ids": ["ecomponent"]}]}},
+            {"decision_id": "d-allocation", "subject_id": "evt1",
+             "dimension": "CAPITAL_INCREASE_ALLOCATION", "outcome": "MANUALLY_VERIFIED",
+             "actor": "reviewer", "rationale": "paid and free share allocation reviewed",
+             "evidence_ids": ["e-paid-shares", "e-free-shares"],
+             "payload": {"paid_shares": "200000", "free_shares": "100000",
+                         "total_new_shares": "300000", "subscription_price_irr": "1000",
+                         "entitlement_numerator": "3", "entitlement_denominator": "10",
+                         "paid_evidence_ids": ["e-paid-shares"],
+                         "free_evidence_ids": ["e-free-shares"]}},
         ],
     }
 
@@ -86,6 +99,12 @@ def test_v7_gate_adapter_and_research_publish(tmp_path):
     assert manifest["approved_price_factors"] == 1
     assert manifest["approved_cashflows"] == 0
     assert manifest["reviewed_capital_increase_mechanics"] == 1
+    assert manifest["reviewed_capital_increase_allocations"] == 1
+    capital_allocation = json.loads((workspace / "reviewed-capital-increase-allocation.json").read_text(encoding="utf-8"))
+    assert capital_allocation[0]["allocation_classification"] == "MIXED"
+    assert capital_allocation[0]["paid_shares"] == "200000"
+    assert capital_allocation[0]["free_shares"] == "100000"
+    assert capital_allocation[0]["factor_approved"] is False
     mechanics = json.loads((workspace / "reviewed-capital-increase-mechanics.json").read_text(encoding="utf-8"))
     assert mechanics[0]["mechanism"] == "RETAINED_EARNINGS"
     assert manifest["total_return_computed"] is False
@@ -446,3 +465,20 @@ def test_v7_pipeline_reviews_and_publishes_rights_mechanics_as_evidence_only(tmp
         run(SimpleNamespace(bundle=str(blocked_trading_bundle), raw_csv=str(raw),
                             output_dir=str(tmp_path / "rights-trading-blocked"),
                             symbol="فولاد", ins_code="46348559193224090"))
+
+def test_v7_pipeline_blocks_capital_increase_without_paid_free_allocation_review(tmp_path):
+    bundle, raw = create_inputs(tmp_path)
+    data = json.loads(bundle.read_text(encoding="utf-8"))
+    data["decisions"] = [
+        item for item in data["decisions"]
+        if item["dimension"] != "CAPITAL_INCREASE_ALLOCATION"
+    ]
+    bundle.write_text(json.dumps(data, ensure_ascii=False), encoding="utf-8")
+    with pytest.raises(
+        PipelineInputError,
+        match="V7 capital-increase allocation gate rejected event=evt1: MISSING_DECISION:CAPITAL_INCREASE_ALLOCATION",
+    ):
+        run(SimpleNamespace(bundle=str(bundle), raw_csv=str(raw),
+                            output_dir=str(tmp_path / "blocked-allocation"),
+                            symbol="فولاد", ins_code="46348559193224090"))
+
