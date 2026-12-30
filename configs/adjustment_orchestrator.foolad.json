@@ -21,12 +21,18 @@
       "argv": [
         "python3",
         "scripts/research/adjustment/acquisition/download_codal_corporate_actions.py",
-        "--symbols-file", "{symbols_file}",
-        "--scope", "corporate-actions",
-        "--output-root", "{output_dir}",
-        "--run-id", "{run_id}",
-        "--max-search-requests", "120",
-        "--timeout", "30"
+        "--symbols-file",
+        "{symbols_file}",
+        "--scope",
+        "corporate-actions",
+        "--output-root",
+        "{output_dir}",
+        "--run-id",
+        "{run_id}",
+        "--max-search-requests",
+        "120",
+        "--timeout",
+        "30"
       ]
     },
     "tsetmc": {
@@ -35,12 +41,18 @@
       "argv": [
         "python3",
         "scripts/research/adjustment/acquisition/marketsage_tsetmc_historical_downloader.py",
-        "--symbol", "{symbol}",
-        "--ins-code", "{ins_code}",
-        "--out", "{output_dir}",
-        "--timeout", "25",
-        "--retries", "3",
-        "--pace", "0.5"
+        "--symbol",
+        "{symbol}",
+        "--ins-code",
+        "{ins_code}",
+        "--out",
+        "{output_dir}",
+        "--timeout",
+        "25",
+        "--retries",
+        "3",
+        "--pace",
+        "0.5"
       ]
     }
   },
@@ -60,20 +72,45 @@
   "reconcile": {
     "resume_safe": true,
     "argv": [
-      "python3", "scripts/research/adjustment_engine/v7_pipeline.py", "run",
-      "--bundle", "{bundle_file}",
-      "--raw-csv", "{raw_csv}",
-      "--output-dir", "{workspace_dir}",
-      "--symbol", "{symbol}",
-      "--ins-code", "{ins_code}"
+      "python3",
+      "scripts/research/adjustment_engine/v7_pipeline.py",
+      "run",
+      "--bundle",
+      "{bundle_file}",
+      "--raw-csv",
+      "{raw_csv}",
+      "--output-dir",
+      "{workspace_dir}",
+      "--symbol",
+      "{symbol}",
+      "--ins-code",
+      "{ins_code}"
     ]
   },
   "adjustment": {
     "resume_safe": true,
     "argv": [
-      "python3", "scripts/research/adjustment_engine/v7_pipeline.py", "publish",
-      "--input-dir", "{workspace_dir}",
-      "--output-dir", "{output_dir}"
+      "python3",
+      "scripts/research/adjustment_engine/v7_pipeline.py",
+      "publish",
+      "--input-dir",
+      "{workspace_dir}",
+      "--output-dir",
+      "{output_dir}"
+    ]
+  },
+  "codal_document_processing": {
+    "resume_safe": true,
+    "timeout_seconds": 7200,
+    "argv": [
+      "python3",
+      "scripts/research/adjustment/acquisition/process_codal_collector_run.py",
+      "--collector-root",
+      "{codal_output_dir}",
+      "--run-id",
+      "{run_id}",
+      "--output-dir",
+      "{codal_processing_dir}"
     ]
   }
 }
