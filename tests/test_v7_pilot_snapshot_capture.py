@@ -1,4 +1,5 @@
 from datetime import date
+import gzip
 
 import pytest
 
@@ -52,6 +53,19 @@ def test_chart_parser_preserves_zero_volume_rows():
     rows = parse_chart(b"20261227,100,90,95,98,0,97;")
     assert len(rows) == 1
     assert rows[0]["volume"] == 0
+
+
+def test_chart_parser_decompresses_gzip_response():
+    wire_bytes = gzip.compress(b"20261227,100,90,95,98,123,97;")
+    rows = parse_chart(wire_bytes)
+    assert len(rows) == 1
+    assert rows[0]["date"] == date(2026, 12, 27)
+    assert rows[0]["volume"] == 123
+
+
+def test_chart_parser_reports_invalid_gzip_response():
+    with pytest.raises(CaptureError, match="invalid gzip payload"):
+        parse_chart(b"\\x1f\\x8bnot-a-valid-gzip-stream")
 
 
 def test_derive_refuses_missing_identity_verification():
