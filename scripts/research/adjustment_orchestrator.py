@@ -546,7 +546,12 @@ def run(config_path: Path, run_id: str | None = None, resume: bool = False,
             symbols, source_changes, input_changes, identity_changes, codal_changed, pending
         )
         recalculate = any(symbol_recalculation_required.values())
-        blocked = codal_unapproved
+        # CODAL collection/review gaps are data-quality blockers for affected
+        # events, not universe-wide execution blockers. Continue per-symbol
+        # reconciliation so each symbol can produce a complete or explicitly
+        # partial research result. Instrument identity mismatches remain
+        # symbol-scoped hard blockers below.
+        blocked = False
 
         plan = {
             "codal_changed": codal_changed,
@@ -561,7 +566,12 @@ def run(config_path: Path, run_id: str | None = None, resume: bool = False,
             "previous_recalculation_pending": pending,
             "human_review_required": codal_changed or identity_changed or blocked,
             "review_acknowledged": not blocked,
-            "recalculation_blocked_by_review": blocked,
+            "recalculation_blocked_by_review": False,
+            "codal_review_pending": codal_unapproved,
+            "codal_review_pending_reason": (
+                "CODAL acquisition failed or exact snapshot has no matching owner acknowledgement."
+                if codal_unapproved else None
+            ),
             "identity_review_blocked_symbols": sorted(identity_unapproved_slugs),
             "symbol_states": symbol_states,
         }
@@ -571,22 +581,9 @@ def run(config_path: Path, run_id: str | None = None, resume: bool = False,
                          "symbol_states": symbol_states,
                          "review_approval_file": str(approval_path), "change_plan": plan})
 
-        if blocked:
-            blocked_state = (
-                "BLOCKED_CODAL_ACQUISITION" if codal_collection_error
-                else "BLOCKED_REVIEW_REQUIRED"
-            )
-            blocked_reason = (
-                "CODAL acquisition failed or was incomplete. TSETMC acquisition was retained; "
-                "no adjustment was run. Resume CODAL acquisition and review the exact evidence snapshot."
-                if codal_collection_error else
-                "Review the exact CODAL snapshot and instrument identity; append an owner acknowledgement. No adjustment was run."
-            )
-            manifest.update({"state": blocked_state, "blocked_reason": blocked_reason,
-                             "completed_at": now()})
-            atomic_json(manifest_path, manifest)
-            append_event(history, {"at": now(), "run_id": run_id, "state": manifest["state"]})
-            return manifest
+        # Deliberately do not return here for CODAL acquisition/review gaps.
+        # The per-symbol reconcile/adjustment stages below decide whether the
+        # available evidence is sufficient and record unresolved symbols.
 
         output_fingerprints = {}
         if recalculate:
