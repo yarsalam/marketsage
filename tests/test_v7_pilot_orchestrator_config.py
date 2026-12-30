@@ -42,6 +42,14 @@ def test_builds_review_gated_multi_symbol_orchestrator_config(tmp_path):
     assert config["collectors"]["tsetmc"]["argv"][6] == "--out"
     assert config["reconcile"]["argv"][2] == "run"
     assert config["adjustment"]["argv"][2] == "publish"
+    assert config["codal_document_processing"]["argv"][1].endswith("process_codal_collector_run.py")
+    assert config["reviewed_codal_packet_to_v7"]["packet_path"] == (
+        "{evidence_root}/{slug}/codal-review-packet-reviewed.json"
+    )
+    assert config["reviewed_codal_packet_to_v7"]["argv"][1].endswith(
+        "build_v7_bundle_from_reviewed_codal_packet.py"
+    )
+    assert "{slug}/codal-review-packet-reviewed.json" in config["adjustment_input_files"]
     assert (output / "pilot_60_selection.json").is_file()
     assert symbols.endswith("pilot_60_symbols.csv")
     assert config["adjustment_input_files"] == [
