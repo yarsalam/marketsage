@@ -202,3 +202,20 @@ def test_does_not_mutate_review_packet():
     original = copy.deepcopy(packet)
     build_v7_bundle_from_review_packet(packet, "فولاد", "46348559193224090")
     assert packet == original
+
+def test_generated_bundle_is_accepted_by_v7_pipeline_contract_parser(tmp_path):
+    payload = build_v7_bundle_from_review_packet(_packet(), "فولاد", "46348559193224090")
+    path = tmp_path / "reviewed-v7-bundle.json"
+    path.write_text(json.dumps(payload, ensure_ascii=False), encoding="utf-8")
+
+    bundle, instrument, evidence, observations, events, decisions = build_bundle(
+        path, "فولاد", "46348559193224090"
+    )
+
+    assert bundle["schema_version"] == 1
+    assert instrument.identity_hash
+    assert len(evidence) == 2
+    assert len(observations) == 2
+    assert len(events) == 1
+    assert len(decisions) == 3
+    assert events[0].event_type == "CASH_DIVIDEND"
