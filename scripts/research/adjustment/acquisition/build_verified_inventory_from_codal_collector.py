@@ -160,14 +160,16 @@ def build_inventory(collector_root: Path, run_id: str) -> dict[str, Any]:
                     continue
                 seen.add(key)
                 suffix = path.suffix.lower()
-                content_type = str((record.get("validation") or {}).get("content_type") or "")
-                detected_type = "pdf" if suffix == ".pdf" or "pdf" in content_type.lower() else (
-                    "html" if suffix in {".html", ".htm"} or "html" in content_type.lower() else "other"
+                validation = record.get("validation") or {}
+                detected_hint = str(validation.get("detected_type") or "").lower()
+                content_type = str(validation.get("content_type") or "")
+                detected_type = "pdf" if suffix == ".pdf" or detected_hint == "pdf" or "pdf" in content_type.lower() else (
+                    "html" if suffix in {".html", ".htm"} or detected_hint == "html" or "html" in content_type.lower() else "other"
                 )
                 letter_id = tracing or str(letter.get("LetterID") or manifest_path.parent.name)
                 title = str(manifest.get("title") or letter.get("Title") or "")
                 verified.append({
-                    "evidence_id": f"codal-file:{letter_id}:{actual[:16]}",
+                    "evidence_id": f"codal-file:{letter_id}:{hashlib.sha256(path.relative_to(root).as_posix().encode()).hexdigest()[:8]}:{actual[:16]}",
                     "source_kind": "CODAL",
                     "locator": str(record.get("url") or path),
                     "local_path": str(path),
@@ -180,7 +182,7 @@ def build_inventory(collector_root: Path, run_id: str) -> dict[str, Any]:
                     "title": title,
                     "kind": record.get("kind"),
                     "detected_type": detected_type,
-                    "validation_status": (record.get("validation") or {}).get("validation_status"),
+                    "validation_status": validation.get("validation_status"),
                     "legal_event_classification": "NOT_REVIEWED",
                 })
 
