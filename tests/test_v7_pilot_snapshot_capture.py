@@ -96,6 +96,47 @@ def test_a0_a1_history_date_mismatch_becomes_data_quality_gap():
     assert "A1" not in row["source_coverage"]
 
 
+def test_acquire_symbol_refetches_invalid_cached_a0_and_preserves_original(tmp_path, monkeypatch):
+    from scripts.research.adjustment.acquisition import capture_pilot_snapshot as capture
+
+    candidate = {
+        "symbol": "TEST", "slug": "ins-123", "ins_code": "123",
+        "isin": "IRO1TEST0001", "company_name": "Test", "sector_code": "1234",
+    }
+    folder = tmp_path / candidate["slug"]
+    folder.mkdir()
+    target = folder / "a0.response"
+    target.write_bytes(b"<html>temporary block</html>")
+
+    def fake_request(url, timeout, retries, pace):
+        if "t=ph&a=0" in url or "t=ph&a=1" in url:
+            return b"20261227,100,90,95,98,1,97;"
+        if "GetClosingPriceDailyList" in url:
+            return b'{"closingPriceDaily":[]}'
+        if "GetPriceAdjustList" in url:
+            return b'{"priceAdjust":[]}'
+        if "GetInstrumentShareChange" in url:
+            return b'{"instrumentShareChange":[]}'
+        if "GetInstrumentIdentity" in url:
+            return b'{"instrumentIdentity":{"instrumentID":"123","cIsin":"IRO1TEST0001"}}'
+        if "GetInstrumentInfo" in url:
+            return b'{"instrumentInfo":{"insCode":"123"}}'
+        if "GetPreparedDataByInsCode" in url:
+            return b'{"preparedData":[]}'
+        raise AssertionError(url)
+
+    monkeypatch.setattr(capture, "request", fake_request)
+    bodies, coverage, errors, warnings, artifacts = capture.acquire_symbol(
+        candidate, tmp_path, timeout=1, retries=0, pace=0
+    )
+    assert bodies["A0"][0]["volume"] == 1
+    assert errors == []
+    assert target.read_bytes() == b"20261227,100,90,95,98,1,97;"
+    archived = list(folder.glob("a0.response.invalid-cache-*"))
+    assert len(archived) == 1
+    assert archived[0].read_bytes() == b"<html>temporary block</html>"
+
+
 def test_identity_cisin_conflict_is_retained_when_instrument_id_matches():
     candidate = {
         "symbol": "آباد", "slug": "ins-59612098290740355",
