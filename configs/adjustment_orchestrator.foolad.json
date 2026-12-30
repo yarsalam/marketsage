@@ -109,6 +109,8 @@
       "{codal_output_dir}",
       "--run-id",
       "{run_id}",
+      "--collector-sha256",
+      "{codal_snapshot_sha256}",
       "--output-dir",
       "{codal_processing_dir}"
     ]
