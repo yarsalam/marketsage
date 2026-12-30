@@ -26,6 +26,11 @@ def process_collector_run(collector_root: Path, run_id: str, output_dir: Path, c
     result["verified_inventory_file"] = str(inventory_path)
     result["collector_run_id"] = run_id
     result["collector_snapshot_sha256"] = collector_sha256
+    manifest_path = output_dir / "document-processing-manifest.json"
+    manifest_path.write_text(
+        json.dumps(result, ensure_ascii=False, indent=2, sort_keys=True) + "\n",
+        encoding="utf-8",
+    )
     return result
 
 
