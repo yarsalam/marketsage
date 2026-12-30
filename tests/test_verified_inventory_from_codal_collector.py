@@ -109,7 +109,7 @@ def test_collector_run_wrapper_persists_inventory_and_processor_manifest(tmp_pat
         seen["inventory"] = inventory
         seen["evidence_root"] = evidence_root
         seen["output_dir"] = output_dir
-        return {
+        payload = {
             "input_verified_file_count": len(inventory["verified_evidence"]),
             "processed_file_count": len(inventory["verified_evidence"]),
             "claim_document_count": 0,
@@ -118,12 +118,19 @@ def test_collector_run_wrapper_persists_inventory_and_processor_manifest(tmp_pat
             "preserved_acquisition_gaps": inventory["gaps"],
             "adjustment_factor_approved": False,
         }
+        (output_dir / "document-processing-manifest.json").write_text(
+            json.dumps(payload), encoding="utf-8"
+        )
+        return payload
 
     monkeypatch.setattr(wrapper, "process_verified_inventory", fake_process)
     result = wrapper.process_collector_run(root, "run-1", output, "a" * 64)
 
     assert (output / "verified-inventory.json").is_file()
     assert result["collector_snapshot_sha256"] == "a" * 64
+    saved = json.loads((output / "document-processing-manifest.json").read_text())
+    assert saved["verified_inventory_file"] == str(output / "verified-inventory.json")
+    assert saved["collector_snapshot_sha256"] == "a" * 64
     assert seen["evidence_root"] == root
     assert seen["output_dir"] == output
     assert seen["inventory"]["verified_evidence"][0]["legal_event_classification"] == "NOT_REVIEWED"
