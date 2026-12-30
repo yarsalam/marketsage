@@ -331,6 +331,14 @@ def test_v7_pipeline_reviews_and_publishes_rights_mechanics_as_evidence_only(tmp
         {"evidence_id": "r-registered", "source_kind": "CODAL", "locator": "codal://rights/registered",
          "sha256": "d" * 64, "retrieved_at": "2026-01-01T00:00:00+00:00"},
     ])
+    data["evidence"].extend([
+        {"evidence_id": "r-trading-start", "source_kind": "CODAL", "locator": "codal://rights/trading-start",
+         "sha256": "e" * 64, "retrieved_at": "2026-01-01T00:00:00+00:00"},
+        {"evidence_id": "r-trading-end", "source_kind": "CODAL", "locator": "codal://rights/trading-end",
+         "sha256": "f" * 64, "retrieved_at": "2026-01-01T00:00:00+00:00"},
+        {"evidence_id": "r-trading", "source_kind": "CODAL", "locator": "codal://rights/trading",
+         "sha256": "0" * 64, "retrieved_at": "2026-01-01T00:00:00+00:00"},
+    ])
     data["observations"].append({
         "observation_id": "rights-codal", "source_kind": "CODAL",
         "provider_date": "2024-01-04", "payload_sha256": "8" * 64,
@@ -343,6 +351,8 @@ def test_v7_pipeline_reviews_and_publishes_rights_mechanics_as_evidence_only(tmp
             {"value": "2024-02-01", "kind": "RIGHTS_START_DATE", "evidence_ids": ["r-start"]},
             {"value": "2024-02-10", "kind": "RIGHTS_END_DATE", "evidence_ids": ["r-end"]},
             {"value": "2024-02-20", "kind": "SUBSCRIPTION_DEADLINE", "evidence_ids": ["r-deadline"]},
+            {"value": "2024-02-05", "kind": "RIGHTS_TRADING_START_DATE", "evidence_ids": ["r-trading-start"]},
+            {"value": "2024-02-18", "kind": "RIGHTS_TRADING_END_DATE", "evidence_ids": ["r-trading-end"]},
         ],
     })
     data["decisions"].extend([
@@ -372,6 +382,11 @@ def test_v7_pipeline_reviews_and_publishes_rights_mechanics_as_evidence_only(tmp
              "unallocated_rights_shares": "180000", "unallocated_evidence_ids": ["r-unallocated"],
              "registered_shares": "800000", "registered_evidence_ids": ["r-registered"],
          }},
+        {"decision_id": "r-d-trading", "subject_id": "evt-rights",
+         "dimension": "RIGHTS_TRADING_MECHANICS", "outcome": "MANUALLY_VERIFIED",
+         "actor": "reviewer", "rationale": "rights instrument and trading window verified",
+         "evidence_ids": ["r-trading", "r-trading-start", "r-trading-end"],
+         "payload": {"rights_instrument_symbol": "فولادح", "rights_instrument_ins_code": "46348559193224091"}},
     ])
     bundle.write_text(json.dumps(data, ensure_ascii=False), encoding="utf-8")
     workspace = tmp_path / "rights-workspace"
@@ -391,10 +406,16 @@ def test_v7_pipeline_reviews_and_publishes_rights_mechanics_as_evidence_only(tmp
     assert lifecycle[0]["unallocated_rights_shares"] == "180000"
     assert lifecycle[0]["registered_shares"] == "800000"
     assert lifecycle[0]["factor_approved"] is False
+    trading = json.loads((workspace / "reviewed-rights-trading-mechanics.json").read_text(encoding="utf-8"))
+    assert manifest["reviewed_rights_trading_mechanics"] == 1
+    assert trading[0]["rights_instrument_symbol"] == "فولادح"
+    assert trading[0]["trading_start_date"] == "2024-02-05"
+    assert trading[0]["factor_approved"] is False
     target = tmp_path / "rights-published"
     assert publish(SimpleNamespace(input_dir=str(workspace), output_dir=str(target))) == 0
     assert (target / "reviewed-rights-subscription-mechanics.json").is_file()
     assert (target / "reviewed-rights-allocation-lifecycle.json").is_file()
+    assert (target / "reviewed-rights-trading-mechanics.json").is_file()
 
     blocked_data = json.loads(bundle.read_text(encoding="utf-8"))
     blocked_data["decisions"] = [
