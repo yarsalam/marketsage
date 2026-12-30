@@ -327,6 +327,15 @@ def run(args) -> int:
                     f"(linked source kinds: {linked_kinds or 'none'}); refusing partial adjustment"
                 )
         except PipelineInputError as exc:
+            message = str(exc)
+            recoverable_gap = (
+                "requires exactly one CODAL/ISSUER_NOTICE observation" in message
+                or "requires exactly one CODAL/ISSUER_NOTICE review observation" in message
+                or "requires exactly one CODAL/ISSUER_NOTICE mechanics observation" in message
+                or "no linked PA/SC factor observation" in message
+            )
+            if not recoverable_gap:
+                raise
             for items, checkpoint in zip(result_targets, checkpoints):
                 del items[checkpoint:]
             unresolved_events.append({
