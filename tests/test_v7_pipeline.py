@@ -431,3 +431,18 @@ def test_v7_pipeline_reviews_and_publishes_rights_mechanics_as_evidence_only(tmp
         run(SimpleNamespace(bundle=str(blocked_bundle), raw_csv=str(raw),
                             output_dir=str(tmp_path / "rights-blocked"),
                             symbol="فولاد", ins_code="46348559193224090"))
+
+    blocked_trading_data = json.loads(bundle.read_text(encoding="utf-8"))
+    blocked_trading_data["decisions"] = [
+        item for item in blocked_trading_data["decisions"]
+        if item["dimension"] != "RIGHTS_TRADING_MECHANICS"
+    ]
+    blocked_trading_bundle = tmp_path / "rights-without-trading-review.json"
+    blocked_trading_bundle.write_text(json.dumps(blocked_trading_data, ensure_ascii=False), encoding="utf-8")
+    with pytest.raises(
+        PipelineInputError,
+        match="V7 rights trading gate rejected event=evt-rights: MISSING_DECISION:RIGHTS_TRADING_MECHANICS",
+    ):
+        run(SimpleNamespace(bundle=str(blocked_trading_bundle), raw_csv=str(raw),
+                            output_dir=str(tmp_path / "rights-trading-blocked"),
+                            symbol="فولاد", ins_code="46348559193224090"))
