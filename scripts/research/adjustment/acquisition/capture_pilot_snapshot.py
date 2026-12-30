@@ -235,6 +235,22 @@ def endpoint_urls(code: str, symbol: str) -> dict[str, str]:
     }
 
 
+def parse_source_response(name: str, raw: bytes, expected: dict):
+    if name in ("A0", "A1"):
+        return parse_chart(raw)
+    key, typ = expected[name]
+    return unwrap_json(raw, key, typ)
+
+
+def preserve_invalid_cache(target: Path, raw: bytes) -> Path:
+    """Keep a rejected cached response as immutable evidence before refetching."""
+    digest = sha(raw)[:16]
+    archive = target.with_name(target.name + f".invalid-cache-{digest}")
+    if not archive.exists():
+        archive.write_bytes(raw)
+    return archive
+
+
 def acquire_symbol(row: dict, raw_root: Path, timeout: int, retries: int, pace: float):
     code = row["ins_code"]
     folder = raw_root / row["slug"]
@@ -249,19 +265,30 @@ def acquire_symbol(row: dict, raw_root: Path, timeout: int, retries: int, pace: 
     for name, url in endpoint_urls(code, row["symbol"]).items():
         target = folder / f"{name.lower()}.response"
         try:
-            if target.exists():
-                raw = target.read_bytes()
-            else:
-                raw = request(url, timeout, retries, pace)
-                tmp = target.with_suffix(".tmp")
-                tmp.write_bytes(raw)
+            raw = target.read_bytes() if target.exists() else None
+            if raw is not None:
+                try:
+                    parsed = parse_source_response(name, raw, expected)
+                except Exception:
+                    # A previous interrupted/blocked request may have left an
+                    # empty or HTML cache. Preserve it, then reacquire this
+                    # source instead of treating cache existence as success.
+                    preserve_invalid_cache(target, raw)
+                    raw = None
+            if raw is None:
+                fresh = request(url, timeout, retries, pace)
+                try:
+                    parsed = parse_source_response(name, fresh, expected)
+                except Exception:
+                    failed = target.with_name(target.name + f".failed-{sha(fresh)[:16]}")
+                    if not failed.exists():
+                        failed.write_bytes(fresh)
+                    raise
+                tmp = target.with_suffix(target.suffix + ".tmp")
+                tmp.write_bytes(fresh)
                 tmp.replace(target)
+                raw = fresh
             artifacts[name] = {"path": str(target), "bytes": len(raw), "sha256": sha(raw), "url": url}
-            if name in ("A0", "A1"):
-                parsed = parse_chart(raw)
-            else:
-                key, typ = expected[name]
-                parsed = unwrap_json(raw, key, typ)
             bodies[name] = parsed
             coverage.append(name if name in {"A0", "A1", "DAILY", "PA", "SC"} else
                             "CODAL" if name == "CODAL" else None)
