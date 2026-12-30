@@ -482,3 +482,33 @@ def test_v7_pipeline_blocks_capital_increase_without_paid_free_allocation_review
                             output_dir=str(tmp_path / "blocked-allocation"),
                             symbol="فولاد", ins_code="46348559193224090"))
 
+def test_v7_pipeline_isolates_unresolved_event_and_refuses_partial_publish(tmp_path):
+    bundle, raw = create_inputs(tmp_path)
+    data = json.loads(bundle.read_text(encoding="utf-8"))
+    data["observations"].append({
+        "observation_id": "codal-rights-gap", "source_kind": "CODAL",
+        "provider_date": "2024-01-04", "payload_sha256": "9" * 64,
+        "source_locator": "codal://rights/gap",
+    })
+    data["events"].append({
+        "event_id": "evt-rights-gap", "event_type": "RIGHTS_ISSUE",
+        "source_observation_ids": ["codal-rights-gap"], "typed_dates": [],
+    })
+    bundle.write_text(json.dumps(data, ensure_ascii=False), encoding="utf-8")
+    workspace = tmp_path / "partial-workspace"
+
+    assert run(SimpleNamespace(bundle=str(bundle), raw_csv=str(raw), output_dir=str(workspace),
+                               symbol="فولاد", ins_code="46348559193224090")) == 0
+    manifest = json.loads((workspace / "pipeline_manifest.json").read_text(encoding="utf-8"))
+    unresolved = json.loads((workspace / "unresolved-events.json").read_text(encoding="utf-8"))
+
+    assert manifest["series_completeness"] == "PARTIAL"
+    assert manifest["unresolved_event_count"] == 1
+    assert manifest["approved_price_factors"] == 1
+    assert unresolved[0]["event_id"] == "evt-rights-gap"
+    assert unresolved[0]["status"] == "UNRESOLVED_MISSING_INPUTS"
+    assert (workspace / "adjusted-series.csv").is_file()
+
+    with pytest.raises(PipelineInputError, match="Partial V7 series cannot be published"):
+        publish(SimpleNamespace(input_dir=str(workspace), output_dir=str(tmp_path / "partial-published")))
+
