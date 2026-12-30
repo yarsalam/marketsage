@@ -360,7 +360,7 @@ def test_optional_codal_document_processing_stage_is_resumable_and_review_only(t
             (output / "identity.json").write_text('{"insCode":"123"}', encoding="utf-8")
         else:
             (output / "artifact.json").write_text('{"review_only":true}', encoding="utf-8")
-        manifest.setdefault("stages", {})[name] = {"status": "SUCCEEDED"}
+        manifest.setdefault("stages", {})[name] = {"status": "SUCCEEDED", "argv": argv}
 
     monkeypatch.setattr(orchestrator, "run_stage", fake_run_stage)
     result = orchestrator.run(config_path, run_id="codal-processing-test")
