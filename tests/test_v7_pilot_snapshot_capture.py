@@ -96,6 +96,45 @@ def test_a0_a1_history_date_mismatch_becomes_data_quality_gap():
     assert "A1" not in row["source_coverage"]
 
 
+def test_identity_cisin_conflict_is_retained_when_instrument_id_matches():
+    candidate = {
+        "symbol": "آباد", "slug": "ins-59612098290740355",
+        "ins_code": "59612098290740355", "isin": "IRO1ABAD0001",
+        "company_name": "توريستي ورفاهي آبادگران ايران", "sector_code": "5510",
+    }
+    a0 = [{"date": date(2026, 12, 27), "volume": 1, "close": 10}]
+    row = derive_row(candidate, {
+        "A0": a0, "A1": a0, "DAILY": [], "PA": [], "SC": [],
+        "IDENTITY": {
+            "instrumentID": "59612098290740355",
+            "cIsin": "IRO1ABAD0002",
+            "subSector": {"cSoSecVal": 5510},
+        },
+        "INFO": {"insCode": "59612098290740355", "zTitad": 1000},
+    }, date(2026, 12, 27))
+    assert row["_identity_verified"] is True
+    assert row["_identity_isin_reported"] == "IRO1ABAD0002"
+    assert row["_identity_isin_matches_catalog"] is False
+    assert row["_identity_instrument_id"] == "59612098290740355"
+
+
+def test_identity_instrument_id_mismatch_is_rejected():
+    candidate = {
+        "symbol": "TEST", "slug": "ins-123", "ins_code": "123",
+        "isin": "IRO1TEST0001", "company_name": "Test", "sector_code": "1234",
+    }
+    a0 = [{"date": date(2026, 12, 27), "volume": 1, "close": 10}]
+    with pytest.raises(CaptureError, match="instrumentID mismatch"):
+        derive_row(candidate, {
+            "A0": a0, "A1": a0, "DAILY": [], "PA": [], "SC": [],
+            "IDENTITY": {
+                "instrumentID": "999", "cIsin": "IRO1TEST0001",
+                "subSector": {"cSoSecVal": 1234},
+            },
+            "INFO": {"insCode": "123", "zTitad": 1000},
+        }, date(2026, 12, 27))
+
+
 def test_live_sector_mismatch_is_rejected():
     candidate = {
         "symbol": "TEST", "slug": "ins-123", "ins_code": "123", "isin": "IRO1TEST0001",
