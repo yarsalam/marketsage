@@ -139,7 +139,7 @@ def run(args) -> int:
     )
     by_id = {x.observation_id: x for x in observations}
     gate = EvidenceGate()
-    price_results, volume_results, cashflow_results, mechanics_results, rights_results, allocation_results, trading_results, gate_audit = [], [], [], [], [], [], [], []
+    price_results, volume_results, cashflow_results, mechanics_results, capital_allocations, rights_results, allocation_results, trading_results, gate_audit = [], [], [], [], [], [], [], [], []
     for event in events:
         linked = [by_id[x] for x in event.source_observation_ids if x in by_id]
         if len(linked) != len(event.source_observation_ids):
@@ -274,6 +274,24 @@ def run(args) -> int:
                 )
             mechanics_results.append(mechanics_result)
 
+            allocation_result = gate.review_capital_increase_allocation(
+                event, mechanics_sources[0], decisions, evidence
+            )
+            gate_audit.append({
+                "event_id": event.event_id,
+                "observation_id": mechanics_sources[0].observation_id,
+                "dimension": allocation_result.dimension.value,
+                "approved": allocation_result.approved,
+                "reasons": list(allocation_result.reasons),
+                "decision_id": allocation_result.decision_id,
+            })
+            if not allocation_result.approved:
+                raise PipelineInputError(
+                    f"V7 capital-increase allocation gate rejected event={event.event_id}: "
+                    f"{','.join(allocation_result.reasons)}"
+                )
+            capital_allocations.append(allocation_result)
+
         handled_by_tsetmc_factor = False
         for kind, method, target in (
             (SourceKind.PA, gate.approve_price_factor, price_results),
@@ -344,6 +362,29 @@ def run(args) -> int:
             "evidence_hashes": list(item.approved_output.evidence_hashes),
             "policy_version": item.approved_output.policy_version,
         } for item in mechanics_results
+    ], ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+
+    capital_allocation_path = out / "reviewed-capital-increase-allocation.json"
+    capital_allocation_path.write_text(json.dumps([
+        {
+            "event_id": item.approved_output.event_id,
+            "instrument_hash": item.approved_output.instrument_hash,
+            "observation_id": item.approved_output.observation_id,
+            "decision_id": item.approved_output.decision_id,
+            "paid_shares": str(item.approved_output.paid_shares),
+            "free_shares": str(item.approved_output.free_shares),
+            "total_new_shares": str(item.approved_output.total_new_shares),
+            "subscription_price_irr": str(item.approved_output.subscription_price_irr) if item.approved_output.subscription_price_irr is not None else None,
+            "entitlement_numerator": str(item.approved_output.entitlement_numerator),
+            "entitlement_denominator": str(item.approved_output.entitlement_denominator),
+            "allocation_classification": ("MIXED" if item.approved_output.paid_shares > 0 and item.approved_output.free_shares > 0 else "PAID" if item.approved_output.paid_shares > 0 else "FREE"),
+            "paid_evidence_ids": list(item.approved_output.paid_evidence_ids),
+            "free_evidence_ids": list(item.approved_output.free_evidence_ids),
+            "evidence_ids": list(item.approved_output.evidence_ids),
+            "evidence_hashes": list(item.approved_output.evidence_hashes),
+            "policy_version": item.approved_output.policy_version,
+            "factor_approved": False,
+        } for item in capital_allocations
     ], ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
 
     rights_path = out / "reviewed-rights-subscription-mechanics.json"
@@ -468,6 +509,8 @@ def run(args) -> int:
         "approved_cashflows_sha256": digest(cashflows_path),
         "reviewed_capital_increase_mechanics_sha256": digest(mechanics_path),
         "reviewed_capital_increase_mechanics": len(mechanics_results),
+        "reviewed_capital_increase_allocation_sha256": digest(capital_allocation_path),
+        "reviewed_capital_increase_allocations": len(capital_allocations),
         "reviewed_rights_subscription_mechanics_sha256": digest(rights_path),
         "reviewed_rights_subscription_mechanics": len(rights_results),
         "reviewed_rights_allocation_lifecycle_sha256": digest(allocation_path),
@@ -503,6 +546,7 @@ def publish(args) -> int:
         ("approved-factors.json", "approved_factors_sha256"),
         ("approved-cashflows.json", "approved_cashflows_sha256"),
         ("reviewed-capital-increase-mechanics.json", "reviewed_capital_increase_mechanics_sha256"),
+        ("reviewed-capital-increase-allocation.json", "reviewed_capital_increase_allocation_sha256"),
         ("reviewed-rights-subscription-mechanics.json", "reviewed_rights_subscription_mechanics_sha256"),
         ("reviewed-rights-allocation-lifecycle.json", "reviewed_rights_allocation_lifecycle_sha256"),
         ("reviewed-rights-trading-mechanics.json", "reviewed_rights_trading_mechanics_sha256"),
@@ -518,7 +562,7 @@ def publish(args) -> int:
             raise PipelineInputError(f"Published artifact missing or hash mismatch: {filename}")
     target.mkdir(parents=True, exist_ok=True)
     filenames = ["adjusted-series.csv", "approved-factors.json", "approved-cashflows.json",
-                 "reviewed-capital-increase-mechanics.json", "reviewed-rights-subscription-mechanics.json",
+                 "reviewed-capital-increase-mechanics.json", "reviewed-capital-increase-allocation.json", "reviewed-rights-subscription-mechanics.json",
                  "reviewed-rights-allocation-lifecycle.json", "reviewed-rights-trading-mechanics.json", "pipeline_manifest.json"]
     if manifest.get("total_return_computed") is True:
         filenames.extend(["total-return.csv", "total-return-audit.json"])
