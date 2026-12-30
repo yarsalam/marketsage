@@ -53,7 +53,9 @@ def test_builds_review_gated_multi_symbol_orchestrator_config(tmp_path):
     assert (output / "pilot_60_selection.json").is_file()
     assert symbols.endswith("pilot_60_symbols.csv")
     assert config["adjustment_input_files"] == [
-        "{slug}/v7-review-bundle.json", "{slug}/raw/{symbol}_raw.csv"
+        "{slug}/codal-review-packet-reviewed.json",
+        "{slug}/v7-review-bundle.json",
+        "{slug}/raw/{symbol}_raw.csv",
     ]
     from scripts.research.adjustment_orchestrator import read_config
     loaded = read_config(config_path)
