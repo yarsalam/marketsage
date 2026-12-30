@@ -68,7 +68,9 @@ def build_inventory(collector_root: Path, run_id: str) -> dict[str, Any]:
     verified: list[dict[str, Any]] = []
     gaps: list[dict[str, Any]] = []
     seen: set[tuple[str, str]] = set()
-    symbol_dirs = sorted(path for path in root.iterdir() if path.is_dir())
+    # Ignore collector sidecar directories (for example universe_snapshots)
+    # that do not use the per-symbol runs/<run-id> layout.
+    symbol_dirs = sorted(path for path in root.iterdir() if path.is_dir() and (path / "runs").is_dir())
     if not symbol_dirs:
         gaps.append({"record": 0, "reason": "NO_SYMBOL_OUTPUT_DIRECTORIES"})
 
