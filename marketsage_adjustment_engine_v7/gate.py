@@ -12,6 +12,7 @@ from .contracts import (
 from .capital_increase_review import ReviewedCapitalIncreaseMechanics, CapitalIncreaseSource
 from .rights_subscription_review import ReviewedRightsSubscriptionMechanics
 from .rights_allocation_review import ReviewedRightsAllocationLifecycle
+from .rights_trading_review import ReviewedRightsTradingMechanics
 
 @dataclass(frozen=True, slots=True)
 class GateResult:
@@ -21,7 +22,7 @@ class GateResult:
     reasons: Tuple[str, ...]
     factor: Decimal | None = None
     decision_id: str | None = None
-    approved_output: ApprovedPriceFactor | ApprovedVolumeFactor | ApprovedCashflow | ReviewedCapitalIncreaseMechanics | ReviewedRightsSubscriptionMechanics | ReviewedRightsAllocationLifecycle | None = None
+    approved_output: ApprovedPriceFactor | ApprovedVolumeFactor | ApprovedCashflow | ReviewedCapitalIncreaseMechanics | ReviewedRightsSubscriptionMechanics | ReviewedRightsAllocationLifecycle | ReviewedRightsTradingMechanics | None = None
 
 class EvidenceGate:
     """Approves only fully evidenced, uniquely resolved decisions for one observation."""
@@ -483,6 +484,83 @@ class EvidenceGate:
             registered_evidence_ids=refs_by_field["registered_evidence_ids"],
             evidence_hashes=tuple(sorted({evidence_by_id[x].sha256 for x in ordered_ids})),
             registration_date=registration_date,
+        )
+        return GateResult(True, event.event_id, dimension, (), None, decision.decision_id, output)
+
+
+    def review_rights_trading_mechanics(self, event, observation, records, evidence_refs=()):
+        """Review the separately traded rights instrument and its trading window."""
+        records, evidence_refs = tuple(records), tuple(evidence_refs)
+        dimension = DecisionDimension.RIGHTS_TRADING_MECHANICS
+        reasons = []
+        if not isinstance(event, CorporateActionEvent) or not isinstance(observation, SourceObservation):
+            return GateResult(False, getattr(event, "event_id", ""), dimension,
+                              ("INVALID_EVENT_OR_OBSERVATION_TYPE",))
+        if event.event_type not in {"RIGHTS_ISSUE", "RIGHTS_SUBSCRIPTION"}:
+            reasons.append("UNSUPPORTED_RIGHTS_TRADING_EVENT_TYPE")
+        if observation.source_kind not in {SourceKind.CODAL, SourceKind.ISSUER_NOTICE}:
+            reasons.append("WRONG_SOURCE_KIND:EXPECTED_CODAL_OR_ISSUER_NOTICE")
+        if observation.observation_id not in event.source_observation_ids:
+            reasons.append("OBSERVATION_NOT_LINKED_TO_EVENT")
+        if observation.instrument != event.instrument:
+            reasons.append("INSTRUMENT_IDENTITY_MISMATCH")
+        evidence_by_id = {}
+        for item in evidence_refs:
+            if not isinstance(item, EvidenceReference):
+                reasons.append("INVALID_EVIDENCE_REFERENCE_TYPE")
+                continue
+            if item.evidence_id in evidence_by_id:
+                reasons.append(f"DUPLICATE_EVIDENCE_ID:{item.evidence_id}")
+            evidence_by_id[item.evidence_id] = item
+        accepted = {}
+        for required in (DecisionDimension.EVENT_CLASSIFICATION, DecisionDimension.SOURCE_LINK,
+                         DecisionDimension.EVIDENCE_QUALITY, dimension):
+            decision, errors = self._check(records, event.event_id, required, evidence_by_id)
+            reasons.extend(errors)
+            if decision is not None:
+                accepted[required] = decision
+        self._validate_decision_payloads(accepted, event, observation, reasons)
+        decision = accepted.get(dimension)
+        if decision is None:
+            return GateResult(False, event.event_id, dimension, tuple(dict.fromkeys(reasons)))
+        payload = decision.payload
+        rights_symbol = payload.get("rights_instrument_symbol")
+        rights_ins_code = payload.get("rights_instrument_ins_code")
+        if not isinstance(rights_symbol, str) or not rights_symbol.strip():
+            reasons.append("MISSING_RIGHTS_INSTRUMENT_SYMBOL")
+        if not isinstance(rights_ins_code, str) or not rights_ins_code.strip():
+            reasons.append("MISSING_RIGHTS_INSTRUMENT_INS_CODE")
+        dates = {}
+        for kind in (EventDateKind.RIGHTS_TRADING_START_DATE, EventDateKind.RIGHTS_TRADING_END_DATE):
+            matches = [item for item in event.typed_dates if item.kind is kind]
+            if len(matches) != 1:
+                reasons.append(f"REQUIRES_EXACTLY_ONE_TYPED_DATE:{kind.value}")
+                continue
+            typed = matches[0]
+            dates[kind] = typed
+            if not set(typed.evidence_ids).issubset(set(decision.evidence_ids)):
+                reasons.append(f"RIGHTS_TRADING_DECISION_MISSING_DATE_EVIDENCE:{kind.value}")
+            if any(ref not in evidence_by_id for ref in typed.evidence_ids):
+                reasons.append(f"UNRESOLVED_RIGHTS_TRADING_DATE_EVIDENCE:{kind.value}")
+        start, end = dates.get(EventDateKind.RIGHTS_TRADING_START_DATE), dates.get(EventDateKind.RIGHTS_TRADING_END_DATE)
+        if start and end and start.value > end.value:
+            reasons.append("INVALID_RIGHTS_TRADING_DATE_ORDER")
+        if reasons:
+            return GateResult(False, event.event_id, dimension, tuple(dict.fromkeys(reasons)))
+        all_ids = set()
+        for item in accepted.values():
+            all_ids.update(item.evidence_ids)
+        for item in dates.values():
+            all_ids.update(item.evidence_ids)
+        ordered = tuple(sorted(all_ids))
+        output = ReviewedRightsTradingMechanics(
+            event_id=event.event_id, instrument_hash=event.instrument.identity_hash,
+            observation_id=observation.observation_id, decision_id=decision.decision_id,
+            rights_instrument_symbol=rights_symbol.strip(),
+            rights_instrument_ins_code=rights_ins_code.strip(),
+            trading_start_date=start.value, trading_end_date=end.value,
+            evidence_ids=ordered,
+            evidence_hashes=tuple(sorted({evidence_by_id[x].sha256 for x in ordered})),
         )
         return GateResult(True, event.event_id, dimension, (), None, decision.decision_id, output)
 
