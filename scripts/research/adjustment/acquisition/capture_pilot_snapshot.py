@@ -82,36 +82,39 @@ def jalali_to_gregorian(jy: int, jm: int, jd: int) -> date:
 
 
 def parse_last_day(text: str) -> date:
-    # TSETMC has returned this endpoint in compact, separated and localized
-    # digit forms. Normalize digits and accept YYYYMMDD / YYYY-MM-DD / YYYY/MM/DD.
+    # LastPossibleDeven has been observed as a semicolon-delimited pair of
+    # Gregorian dates (e.g. 20261229;20261229), while older responses use
+    # Jalali dates. Normalize localized digits and support both calendars.
     translation = str.maketrans(
         "۰۱۲۳۴۵۶۷۸۹٠١٢٣٤٥٦٧٨٩",
         "01234567890123456789",
     )
     normalized = text.translate(translation)
     matches = re.findall(
-        r"(?<!\d)(1[34]\d{2})[./-]?([01]?\d)[./-]?([0-3]?\d)(?!\d)",
+        r"(?<!\d)((?:1[34]|19|20)\d{2})[./-]?([01]?\d)[./-]?([0-3]?\d)(?!\d)",
         normalized,
     )
     if not matches:
         preview = " ".join(normalized.split())[:240]
         raise CaptureError(
-            "LastPossibleDeven did not contain a Jalali YYYYMMDD date; "
+            "LastPossibleDeven did not contain a supported Jalali/Gregorian date; "
             f"response preview={preview!r}"
         )
     candidates = []
     for year, month, day in matches:
         try:
-            jy, jm, jd = int(year), int(month), int(day)
-            if not 1 <= jm <= 12 or not 1 <= jd <= 31:
+            y, m, d = int(year), int(month), int(day)
+            if not 1 <= m <= 12 or not 1 <= d <= 31:
                 continue
-            candidates.append(jalali_to_gregorian(jy, jm, jd))
+            if y >= 1900:
+                candidates.append(date(y, m, d))
+            else:
+                candidates.append(jalali_to_gregorian(y, m, d))
         except (ValueError, OverflowError):
             continue
     if not candidates:
         raise CaptureError("LastPossibleDeven date tokens were invalid")
     return max(candidates)
-
 
 def request(url: str, timeout: int, retries: int, pace: float) -> bytes:
     last = ""
