@@ -82,13 +82,30 @@ def jalali_to_gregorian(jy: int, jm: int, jd: int) -> date:
 
 
 def parse_last_day(text: str) -> date:
-    tokens = re.findall(r"(?<!\d)(1[34]\d{6})(?!\d)", text)
-    if not tokens:
-        raise CaptureError("LastPossibleDeven did not contain a Jalali YYYYMMDD date")
+    # TSETMC has returned this endpoint in compact, separated and localized
+    # digit forms. Normalize digits and accept YYYYMMDD / YYYY-MM-DD / YYYY/MM/DD.
+    translation = str.maketrans(
+        "۰۱۲۳۴۵۶۷۸۹٠١٢٣٤٥٦٧٨٩",
+        "01234567890123456789",
+    )
+    normalized = text.translate(translation)
+    matches = re.findall(
+        r"(?<!\\d)(1[34]\\d{2})[./-]?([01]?\\d)[./-]?([0-3]?\\d)(?!\\d)",
+        normalized,
+    )
+    if not matches:
+        preview = " ".join(normalized.split())[:240]
+        raise CaptureError(
+            "LastPossibleDeven did not contain a Jalali YYYYMMDD date; "
+            f"response preview={preview!r}"
+        )
     candidates = []
-    for token in tokens:
+    for year, month, day in matches:
         try:
-            candidates.append(jalali_to_gregorian(int(token[:4]), int(token[4:6]), int(token[6:])))
+            jy, jm, jd = int(year), int(month), int(day)
+            if not 1 <= jm <= 12 or not 1 <= jd <= 31:
+                continue
+            candidates.append(jalali_to_gregorian(jy, jm, jd))
         except (ValueError, OverflowError):
             continue
     if not candidates:
@@ -377,11 +394,12 @@ def main() -> int:
     if args.limit:
         rows = rows[:args.limit]
 
-    # The market date is sourced once and shared across all rows.
-    last_raw = request(LAST_DAY, args.timeout, args.retries, args.pace)
-    as_of = parse_last_day(last_raw.decode("utf-8-sig", errors="replace"))
+    # Preserve the provider response even when its date format changes or parsing fails.
     (out / "raw").mkdir(exist_ok=True)
     last_path = out / "raw" / "last_possible_trading_day.response"
+    last_raw = request(LAST_DAY, args.timeout, args.retries, args.pace)
+    last_path.write_bytes(last_raw)
+    as_of = parse_last_day(last_raw.decode("utf-8-sig", errors="replace"))
     manifest_path = out / "capture_manifest.json"
     catalog_digest = sha(args.catalog.read_bytes())
     if manifest_path.exists():
