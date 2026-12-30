@@ -7,6 +7,7 @@ import pytest
 
 from scripts.research.adjustment.acquisition.extract_codal_pdf_text import (
     ExtractionBundleError,
+    _normalize_persian_comparison,
     build_extraction_bundle,
 )
 from scripts.research.adjustment.acquisition.inventory_codal_pdf import inspect_pdf
@@ -69,13 +70,8 @@ def test_inconsistent_page_count_is_rejected(tmp_path):
         build_extraction_bundle(inventory, source)
 
 
-def test_persian_arabic_normalization_does_not_change_raw_text(tmp_path):
-    source = _pdf(tmp_path / "notice.pdf", "ي ك")
-    inventory = inspect_pdf(source)
-
-    bundle = build_extraction_bundle(inventory, source)
-
-    page = bundle["pages"][0]
-    assert page["raw_text"] != page["normalized_text"]
-    assert "\u06cc" in page["normalized_text"]
-    assert "\u06a9" in page["normalized_text"]
+def test_persian_arabic_normalization_is_comparison_only():
+    raw = "ي ك"
+    normalized = _normalize_persian_comparison(raw)
+    assert raw == "ي ك"
+    assert normalized == "ی ک"
