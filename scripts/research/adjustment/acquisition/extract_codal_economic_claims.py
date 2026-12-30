@@ -18,7 +18,7 @@ OUTPUT_SCHEMA = "marketsage.codal.extracted-economic-claims.v1"
 
 _DIGIT_MAP = str.maketrans("۰۱۲۳۴۵۶۷۸۹٠١٢٣٤٥٦٧٨٩", "01234567890123456789")
 _NUMBER = r"(?:\d{1,3}(?:[٬,]\d{3})+|\d+)(?:[٫.]\d+)?"
-_DATE = re.compile(r"(?<!\d)(?:13|14)\d{2}[/-](?:0?[1-9]|1[0-2])[/-](?:0?[1-9]|[12]\d|3[01])(?!\d)")
+_DATE = re.compile(r"(?<!\d)(?:13|14)\d{2}[/-]\d{1,2}[/-]\d{1,2}(?!\d)")
 _NUMERIC = re.compile(_NUMBER)
 
 # The label is deliberately required. Unlabelled numbers are not assigned an
