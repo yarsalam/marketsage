@@ -49,6 +49,18 @@ def verify_index(index_path: Path, evidence_root: Path) -> dict:
                 "path": item.get("path"), "reason": f"NOT_DOWNLOADED:{status or 'MISSING_STATUS'}",
             })
             continue
+        missing_identity = [
+            field for field in ("letter_id", "symbol", "ins_code")
+            if not isinstance(item.get(field), str) or not item[field].strip()
+        ]
+        if missing_identity:
+            gaps.append({
+                "record": number,
+                "letter_id": item.get("letter_id"),
+                "reason": "MISSING_IDENTITY_METADATA",
+                "missing_fields": missing_identity,
+            })
+            continue
         raw_path, expected_hash = item.get("path"), item.get("sha256")
         if not isinstance(raw_path, str) or not raw_path.strip():
             gaps.append({"record": number, "letter_id": item.get("letter_id"), "reason": "MISSING_PATH"})
