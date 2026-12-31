@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-import csv
 import json
 import subprocess
 import tempfile
@@ -9,68 +8,81 @@ from pathlib import Path
 
 from scripts.research.run_autonomous_iran_equity_universe import (
     UniverseRunError,
-    load_catalog,
+    load_selection,
     run_universe,
 )
 
 
-def write_catalog(path: Path, count: int = 60) -> list[dict[str, str]]:
+def write_selection(path: Path, count: int = 60) -> list[dict[str, str]]:
     rows = [
-        {"symbol": f"S{i:02d}", "slug": f"ins-{1000+i}", "ins_code": str(1000+i)}
+        {
+            "symbol": f"S{i:02d}",
+            "slug": f"ins-{1000+i}",
+            "ins_code": str(1000+i),
+            "isin": f"IRO1TEST{i:04d}",
+            "company_name": f"Company {i}",
+            "cohort": "LIQUIDITY",
+        }
         for i in range(count)
     ]
-    with path.open("w", encoding="utf-8", newline="") as stream:
-        writer = csv.DictWriter(stream, fieldnames=["symbol", "slug", "ins_code"])
-        writer.writeheader()
-        writer.writerows(rows)
+    path.write_text(json.dumps({
+        "status": "PILOT_60_SELECTED_RESEARCH_ONLY",
+        "selected_symbols": rows,
+    }), encoding="utf-8")
     return rows
 
 
-class UniverseCatalogTests(unittest.TestCase):
-    def test_loads_exact_pilot60_and_hashes_input(self):
+class UniverseSelectionTests(unittest.TestCase):
+    def test_loads_canonical_pilot60_and_hashes_input(self):
         with tempfile.TemporaryDirectory() as directory:
-            path = Path(directory) / "pilot_60_symbols.csv"
-            rows = write_catalog(path)
-            loaded, digest = load_catalog(path)
+            path = Path(directory) / "pilot_60_selection.json"
+            rows = write_selection(path)
+            loaded, digest = load_selection(path)
             self.assertEqual(len(loaded), 60)
-            self.assertEqual(loaded[0], rows[0])
+            self.assertEqual(loaded[0]["symbol"], rows[0]["symbol"])
             self.assertEqual(len(digest), 64)
+
+    def test_rejects_wrong_status_count_and_duplicate_identity(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "selection.json"
+            write_selection(path, 59)
+            with self.assertRaisesRegex(UniverseRunError, "expected exactly 60"):
+                load_selection(path)
+
+            rows = write_selection(path)
+            payload = json.loads(path.read_text(encoding="utf-8"))
+            payload["status"] = "UNVERIFIED"
+            path.write_text(json.dumps(payload), encoding="utf-8")
+            with self.assertRaisesRegex(UniverseRunError, "PILOT_60_SELECTED_RESEARCH_ONLY"):
+                load_selection(path)
+
+            rows[1]["ins_code"] = rows[0]["ins_code"]
+            path.write_text(json.dumps({
+                "status": "PILOT_60_SELECTED_RESEARCH_ONLY",
+                "selected_symbols": rows,
+            }), encoding="utf-8")
+            with self.assertRaisesRegex(UniverseRunError, "duplicate ins_code"):
+                load_selection(path)
 
     def test_rejects_path_traversal_in_symbol_name(self):
         with tempfile.TemporaryDirectory() as directory:
-            path = Path(directory) / "symbols.csv"
-            rows = write_catalog(path)
+            path = Path(directory) / "selection.json"
+            rows = write_selection(path)
             rows[0]["symbol"] = "../escape"
-            with path.open("w", encoding="utf-8", newline="") as stream:
-                writer = csv.DictWriter(stream, fieldnames=["symbol", "slug", "ins_code"])
-                writer.writeheader()
-                writer.writerows(rows)
+            path.write_text(json.dumps({
+                "status": "PILOT_60_SELECTED_RESEARCH_ONLY",
+                "selected_symbols": rows,
+            }), encoding="utf-8")
             with self.assertRaisesRegex(UniverseRunError, "unsafe symbol"):
-                load_catalog(path)
-
-    def test_rejects_wrong_symbol_count_and_duplicate_identity(self):
-        with tempfile.TemporaryDirectory() as directory:
-            path = Path(directory) / "symbols.csv"
-            write_catalog(path, 59)
-            with self.assertRaisesRegex(UniverseRunError, "expected exactly 60"):
-                load_catalog(path)
-
-            rows = write_catalog(path)
-            rows[1]["ins_code"] = rows[0]["ins_code"]
-            with path.open("w", encoding="utf-8", newline="") as stream:
-                writer = csv.DictWriter(stream, fieldnames=["symbol", "slug", "ins_code"])
-                writer.writeheader()
-                writer.writerows(rows)
-            with self.assertRaisesRegex(UniverseRunError, "duplicate ins_code"):
-                load_catalog(path)
+                load_selection(path)
 
 
 class UniverseExecutionTests(unittest.TestCase):
     def test_symbol_failures_are_isolated_and_summary_is_research_only(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
-            catalog = root / "pilot_60_symbols.csv"
-            rows = write_catalog(catalog)
+            selection = root / "pilot_60_selection.json"
+            rows = write_selection(selection)
             output_root = root / "output"
             calls = []
 
@@ -96,7 +108,7 @@ class UniverseExecutionTests(unittest.TestCase):
                 )
 
             summary = run_universe(
-                catalog,
+                selection,
                 output_root,
                 run_id="test-run",
                 command_runner=fake_run,
@@ -114,12 +126,13 @@ class UniverseExecutionTests(unittest.TestCase):
             report_path = output_root / "universe-runs" / "test-run" / "universe_adjustment_report.json"
             persisted = json.loads(report_path.read_text(encoding="utf-8"))
             self.assertEqual(persisted["failed_count"], 1)
+            self.assertEqual(persisted["selection_sha256"], summary["selection_sha256"])
 
     def test_child_command_is_sequential_and_uses_bounded_codal_budget(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
-            catalog = root / "pilot_60_symbols.csv"
-            write_catalog(catalog)
+            selection = root / "pilot_60_selection.json"
+            write_selection(selection)
             output_root = root / "output"
             seen = []
 
@@ -132,7 +145,7 @@ class UniverseExecutionTests(unittest.TestCase):
                 return subprocess.CompletedProcess(command, 0, json.dumps({"report": str(report)}), "")
 
             run_universe(
-                catalog,
+                selection,
                 output_root,
                 run_id="bounded-test",
                 command_runner=fake_run,
