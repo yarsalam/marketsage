@@ -450,8 +450,10 @@ def derive_row(candidate: dict, bodies: dict, as_of: date) -> dict:
 
     # A missing A0 can establish inactivity only when independent TSETMC
     # evidence is complete and internally consistent: DAILY has observations,
-    # all three activity fields are present and zero on every row, prices are
-    # present, and INFO independently reports no last date / average volume.
+    # every row identifies this instrument, all three activity fields are
+    # present and zero, and INFO independently reports no last date / average
+    # volume. DAILY price fields are deliberately not used as proof of trading:
+    # TSETMC may return placeholder/carry-forward prices for zero-activity rows.
     # Otherwise A0 remains a hard blocker.
     # Identity and sector must be explicitly verified before a symbol enters the snapshot.
     provider_isin = first_value(identity, ("cIsin", "cisin", "ISIN"))
@@ -505,15 +507,16 @@ def derive_row(candidate: dict, bodies: dict, as_of: date) -> dict:
         )
     if not a0:
         activity_fields = ("qTotTran5J", "qTotCap", "zTotTran")
+        expected_code = str(candidate["ins_code"]).strip()
         daily_is_proven_inactive = bool(daily)
         for item in daily:
+            row_code = first_value(item, ("insCode", "inscode", "InsCode"))
             activity = [numeric(item.get(key)) for key in activity_fields]
-            closing_price = numeric(item.get("pClosing"))
-            last_price = numeric(item.get("pDrCotVal"))
-            if (any(value is None for value in activity)
-                    or any(value != 0 for value in activity)
-                    or closing_price is None or closing_price <= 0
-                    or last_price is None):
+            if (
+                row_code is None
+                or str(row_code).strip() != expected_code
+                or any(value is None or value != 0 for value in activity)
+            ):
                 daily_is_proven_inactive = False
                 break
         last_date = numeric(first_value(info, ("lastDate", "lastdate", "LastDate")))
