@@ -24,6 +24,7 @@ interface AuthContextType {
   isAuthenticated: boolean;
   isAuthLoading: boolean;
   setToken: (token: string | null) => void;
+  refreshSession: () => Promise<boolean>;
   logout: () => void;
 }
 
@@ -46,7 +47,7 @@ export const AuthProvider = ({ children }: { children: React.ReactNode }) => {
   const { data: user, error } = useQuery<AppUser>({
     queryKey: ['me'],
     queryFn: () => axiosWithAuth.get('/auth/me').then((res) => res.data),
-    enabled: isPermanent,
+    enabled: !isAuthLoading,
     retry: false,
   });
 
@@ -58,7 +59,7 @@ export const AuthProvider = ({ children }: { children: React.ReactNode }) => {
     }
   }, [error, isPermanent, queryClient]);
 
-  const isAuthenticated = Boolean(isPermanent && user);
+  const isAuthenticated = Boolean(user);
 
   const setToken = useCallback(
     async (newToken: string | null) => {
@@ -87,7 +88,22 @@ export const AuthProvider = ({ children }: { children: React.ReactNode }) => {
     [queryClient],
   );
 
+  const refreshSession = useCallback(async () => {
+    try {
+      const refreshedUser = await queryClient.fetchQuery<AppUser | null>({
+        queryKey: ['me'],
+        queryFn: () => axiosWithAuth.get('/auth/me').then((res) => res.data),
+        staleTime: 0,
+      });
+      return Boolean(refreshedUser);
+    } catch {
+      queryClient.setQueryData(['me'], null);
+      return false;
+    }
+  }, [queryClient]);
+
   const logout = useCallback(() => {
+    void axiosWithAuth.post('/auth/logout').catch(() => undefined);
     localStorage.removeItem('auth_token');
     setTokenState(null);
     queryClient.removeQueries({ queryKey: ['me'] });
@@ -102,6 +118,7 @@ export const AuthProvider = ({ children }: { children: React.ReactNode }) => {
         isAuthenticated,
         isAuthLoading,
         setToken,
+        refreshSession,
         logout,
       }}
     >
