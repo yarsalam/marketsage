@@ -304,6 +304,50 @@ def parse_source_response(name: str, raw: bytes, expected: dict):
     return unwrap_json(raw, key, typ)
 
 
+def request_valid_chart(
+    url: str, name: str, target: Path, timeout: int, retries: int, pace: float
+) -> tuple[bytes, list[dict], int]:
+    """Fetch and parse a chart response, retrying invalid HTTP-200 payloads.
+
+    Rejected wire responses are retained as immutable .failed-* artifacts.
+    The canonical response path is only written by acquire_symbol after
+    successful parsing, so an invalid response can never replace valid data.
+    """
+    failures = []
+    for attempt in range(retries + 1):
+        raw = None
+        try:
+            # request() owns transport errors; this outer loop also retries
+            # successful HTTP responses whose content fails chart validation.
+            raw = request(url, timeout, retries=0, pace=pace)
+            parsed = parse_chart(raw)
+            return raw, parsed, attempt + 1
+        except Exception as exc:
+            artifact_note = "no response body"
+            if raw is not None:
+                failed = target.with_name(
+                    target.name + f".failed-{sha(raw)[:16]}"
+                )
+                if not failed.exists():
+                    failed.write_bytes(raw)
+                artifact_note = (
+                    f"bytes={len(raw)}, sha256={sha(raw)}, "
+                    f"preserved={failed.name}"
+                )
+            failures.append(
+                f"attempt {attempt + 1}/{retries + 1}: "
+                f"{type(exc).__name__}: {exc} ({artifact_note})"
+            )
+            if attempt >= retries:
+                break
+            time.sleep(min(15.0, 2 ** attempt))
+
+    raise CaptureError(
+        f"{name} failed after {len(failures)} content/transport attempts: "
+        + " | ".join(failures)
+    )
+
+
 def preserve_invalid_cache(target: Path, raw: bytes) -> Path:
     """Keep a rejected cached response as immutable evidence before refetching."""
     digest = sha(raw)[:16]
@@ -350,6 +394,7 @@ def acquire_symbol(row: dict, raw_root: Path, timeout: int, retries: int, pace: 
     for name, url in endpoint_urls(code, row["symbol"]).items():
         target = folder / f"{name.lower()}.response"
         recovered_invalid_cache = False
+        request_attempts = 0
         try:
             raw = target.read_bytes() if target.exists() else None
             if raw is not None:
@@ -363,14 +408,14 @@ def acquire_symbol(row: dict, raw_root: Path, timeout: int, retries: int, pace: 
                     recovered_invalid_cache = True
                     raw = None
             if raw is None:
-                fresh = request(url, timeout, retries, pace)
-                try:
+                if name in {"A0", "A1"}:
+                    fresh, parsed, request_attempts = request_valid_chart(
+                        url, name, target, timeout, retries, pace
+                    )
+                else:
+                    fresh = request(url, timeout, retries, pace)
+                    request_attempts = 1
                     parsed = parse_source_response(name, fresh, expected)
-                except Exception:
-                    failed = target.with_name(target.name + f".failed-{sha(fresh)[:16]}")
-                    if not failed.exists():
-                        failed.write_bytes(fresh)
-                    raise
                 tmp = target.with_suffix(target.suffix + ".tmp")
                 tmp.write_bytes(fresh)
                 tmp.replace(target)
@@ -378,6 +423,7 @@ def acquire_symbol(row: dict, raw_root: Path, timeout: int, retries: int, pace: 
             artifacts[name] = {
                 "path": str(target), "bytes": len(raw), "sha256": sha(raw), "url": url,
                 "recovered_invalid_cache": recovered_invalid_cache,
+                "request_attempts": request_attempts,
             }
             bodies[name] = parsed
             coverage.append(name if name in {"A0", "A1", "DAILY", "PA", "SC"} else
