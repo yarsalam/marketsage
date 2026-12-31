@@ -299,6 +299,29 @@ def preserve_invalid_cache(target: Path, raw: bytes) -> Path:
     return archive
 
 
+def persist_last_day_evidence(path: Path, current_raw: bytes, as_of: date) -> dict:
+    """Preserve the first valid LastPossibleDeven response for a capture."""
+    if path.exists():
+        stored_raw = path.read_bytes()
+        stored_as_of = parse_last_day(
+            stored_raw.decode("utf-8-sig", errors="replace")
+        )
+        if stored_as_of != as_of:
+            raise CaptureError(
+                "stored LastPossibleDeven response does not match the current market date"
+            )
+    else:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        tmp = path.with_suffix(path.suffix + ".tmp")
+        tmp.write_bytes(current_raw)
+        tmp.replace(path)
+
+    stored_raw = path.read_bytes()
+    return {
+        "path": str(path), "bytes": len(stored_raw), "sha256": sha(stored_raw)
+    }
+
+
 def acquire_symbol(row: dict, raw_root: Path, timeout: int, retries: int, pace: float):
     code = row["ins_code"]
     folder = raw_root / row["slug"]
@@ -578,7 +601,6 @@ def main() -> int:
     (out / "raw").mkdir(exist_ok=True)
     last_path = out / "raw" / "last_possible_trading_day.response"
     last_raw = request(LAST_DAY, args.timeout, args.retries, args.pace)
-    last_path.write_bytes(last_raw)
     as_of = parse_last_day(last_raw.decode("utf-8-sig", errors="replace"))
     manifest_path = out / "capture_manifest.json"
     catalog_digest = sha(args.catalog.read_bytes())
@@ -599,15 +621,9 @@ def main() -> int:
     manifest.setdefault("warnings", {})
     manifest.setdefault("raw_sources", {})
 
-    if last_path.exists():
-        stored_last_raw = last_path.read_bytes()
-        if parse_last_day(stored_last_raw.decode("utf-8-sig", errors="replace")) != as_of:
-            raise CaptureError("stored LastPossibleDeven response does not match the current market date")
-    else:
-        last_path.write_bytes(last_raw)
-    manifest["last_possible_trading_day"] = {
-        "path": str(last_path), "bytes": last_path.stat().st_size, "sha256": sha(last_path.read_bytes())
-    }
+    manifest["last_possible_trading_day"] = persist_last_day_evidence(
+        last_path, last_raw, as_of
+    )
 
     output_rows = []
     for index, candidate in enumerate(rows, 1):
