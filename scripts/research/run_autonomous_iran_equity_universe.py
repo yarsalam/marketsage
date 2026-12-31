@@ -1,15 +1,14 @@
 #!/usr/bin/env python3
 """Run best-effort TSETMC/CODAL adjustment independently for a selected universe.
 
-The runner is deliberately sequential and symbol-isolated. It reuses the
-single-symbol acquisition/adjustment workflow, retains every symbol's report,
+The runner is deliberately sequential and symbol-isolated. It consumes the
+research-only Pilot 60 selection artifact, reuses the single-symbol workflow,
 and continues after provider or process failures. It never approves legal
 events, factors, accepted series, or production outputs.
 """
 from __future__ import annotations
 
 import argparse
-import csv
 import hashlib
 import json
 import math
@@ -26,7 +25,7 @@ _SLUG = re.compile(r"^[A-Za-z0-9._-]{1,100}$")
 
 
 class UniverseRunError(ValueError):
-    """The selected symbol catalog is invalid or incomplete."""
+    """The selected symbol artifact is invalid or incomplete."""
 
 
 def utc_run_id() -> str:
@@ -41,46 +40,51 @@ def sha256_file(path: Path) -> str:
     return digest.hexdigest()
 
 
-def load_catalog(path: Path, expected_count: int = 60) -> tuple[list[dict[str, str]], str]:
-    """Load the Pilot 60 symbol CSV emitted by the reviewed config builder."""
+def load_selection(path: Path, expected_count: int = 60) -> tuple[list[dict[str, str]], str]:
+    """Load and verify the canonical research-only Pilot 60 JSON artifact."""
     try:
-        payload_hash = sha256_file(path)
-        with path.open("r", encoding="utf-8-sig", newline="") as stream:
-            reader = csv.DictReader(stream)
-            required = {"symbol", "slug", "ins_code"}
-            if not reader.fieldnames or not required.issubset(set(reader.fieldnames)):
-                missing = sorted(required - set(reader.fieldnames or []))
-                raise UniverseRunError(f"catalog missing required columns: {missing}")
-            rows = [
-                {key: (raw.get(key) or "").strip() for key in required}
-                for raw in reader
-                if any((raw.get(key) or "").strip() for key in required)
-            ]
-    except OSError as exc:
-        raise UniverseRunError(f"cannot read symbol catalog {path}: {exc}") from exc
+        selection_hash = sha256_file(path)
+        payload = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError) as exc:
+        raise UniverseRunError(f"cannot read Pilot 60 selection {path}: {exc}") from exc
 
-    if len(rows) != expected_count:
-        raise UniverseRunError(
-            f"expected exactly {expected_count} selected symbols, found {len(rows)}"
-        )
-    for row in rows:
-        if not row["symbol"] or not row["slug"] or not row["ins_code"]:
-            raise UniverseRunError("each row requires non-empty symbol, slug and ins_code")
+    if not isinstance(payload, dict) or payload.get("status") != "PILOT_60_SELECTED_RESEARCH_ONLY":
+        raise UniverseRunError("selection must be PILOT_60_SELECTED_RESEARCH_ONLY")
+    symbols = payload.get("selected_symbols")
+    if not isinstance(symbols, list) or len(symbols) != expected_count:
+        found = len(symbols) if isinstance(symbols, list) else "invalid"
+        raise UniverseRunError(f"expected exactly {expected_count} selected symbols, found {found}")
+
+    normalized: list[dict[str, str]] = []
+    for item in symbols:
+        if not isinstance(item, dict):
+            raise UniverseRunError("each selected symbol must be a JSON object")
+        row = {
+            "symbol": str(item.get("symbol") or "").strip(),
+            "slug": str(item.get("slug") or "").strip(),
+            "ins_code": str(item.get("ins_code") or "").strip(),
+            "isin": str(item.get("isin") or "").strip(),
+            "company_name": str(item.get("company_name") or "").strip(),
+            "cohort": str(item.get("cohort") or "").strip(),
+        }
+        if any(not row[key] for key in ("symbol", "slug", "ins_code", "isin", "company_name")):
+            raise UniverseRunError("each selected symbol requires symbol, slug, ins_code, isin and company_name")
         if (len(row["symbol"]) > 120 or row["symbol"].startswith("-")
                 or row["symbol"] in {".", ".."}
                 or any(char in row["symbol"] for char in ("/", "\\", "\x00"))
                 or any(ord(char) < 32 for char in row["symbol"])):
             raise UniverseRunError(f"unsafe symbol path/argument value: {row['symbol']!r}")
-        if not row["ins_code"].isdigit():
-            raise UniverseRunError(f"ins_code must be numeric for {row['symbol']}")
         if not _SLUG.fullmatch(row["slug"]):
             raise UniverseRunError(f"unsafe slug for {row['symbol']}: {row['slug']!r}")
+        if not row["ins_code"].isdigit() or not row["isin"].startswith("IRO1"):
+            raise UniverseRunError(f"invalid ordinary-share identity for {row['symbol']}")
+        normalized.append(row)
 
-    for key in ("symbol", "slug", "ins_code"):
-        values = [row[key] for row in rows]
-        if len(set(values)) != len(rows):
-            raise UniverseRunError(f"duplicate {key} in symbol catalog")
-    return rows, payload_hash
+    for key in ("symbol", "slug", "ins_code", "isin"):
+        values = [row[key] for row in normalized]
+        if len(set(values)) != len(normalized):
+            raise UniverseRunError(f"duplicate {key} in Pilot 60 selection")
+    return normalized, selection_hash
 
 
 def _parse_child_result(stdout: str) -> dict[str, Any]:
@@ -94,7 +98,7 @@ def _parse_child_result(stdout: str) -> dict[str, Any]:
 
 
 def run_universe(
-    catalog_path: Path,
+    selection_path: Path,
     output_root: Path,
     *,
     expected_count: int = 60,
@@ -116,7 +120,7 @@ def run_universe(
         raise UniverseRunError("timeout must be positive and delays must be finite and non-negative")
 
     started_at_utc = datetime.now(timezone.utc).isoformat()
-    symbols, catalog_hash = load_catalog(catalog_path, expected_count)
+    symbols, selection_hash = load_selection(selection_path, expected_count)
     run_id = run_id or utc_run_id()
     if not _SLUG.fullmatch(run_id):
         raise UniverseRunError(f"unsafe run id: {run_id!r}")
@@ -198,8 +202,8 @@ def run_universe(
         "schema": "marketsage.autonomous.adjustment_universe_run.v1",
         "run_id": run_id,
         "started_at_utc": started_at_utc,
-        "catalog_path": str(catalog_path.resolve()),
-        "catalog_sha256": catalog_hash,
+        "selection_path": str(selection_path.resolve()),
+        "selection_sha256": selection_hash,
         "selected_symbol_count": len(symbols),
         "completed_count": completed,
         "completed_with_gaps_count": with_gaps,
@@ -218,6 +222,7 @@ def run_universe(
         },
         "symbols": results,
         "limitations": [
+            "The canonical selection artifact is research-only and must originate from the validated Pilot 60 selector.",
             "A completed symbol run may still contain unresolved source or legal-event gaps.",
             "The feed-based series is provisional and is not an accepted adjusted series.",
             "CODAL discovery and file hashes do not imply legal event classification.",
@@ -259,8 +264,8 @@ def run_universe(
 
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--symbols-csv", type=Path, required=True,
-                        help="pilot_60_symbols.csv emitted by the Pilot 60 config builder")
+    parser.add_argument("--selection-json", type=Path, required=True,
+                        help="PILOT_60_SELECTED_RESEARCH_ONLY JSON artifact")
     parser.add_argument("--output-root", type=Path, required=True)
     parser.add_argument("--expected-count", type=int, default=60)
     parser.add_argument("--codal-max-search-requests", type=int, default=5)
@@ -274,7 +279,7 @@ def main() -> int:
 
     try:
         summary = run_universe(
-            args.symbols_csv,
+            args.selection_json,
             args.output_root,
             expected_count=args.expected_count,
             codal_max_search_requests=args.codal_max_search_requests,
