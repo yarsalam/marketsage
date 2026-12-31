@@ -933,3 +933,81 @@ def test_offline_acquisition_missing_manifest_entry_is_blocked_not_fetched(
     assert any("absent from the acquisition manifest" in error for error in errors)
 
 
+
+
+def test_market_fourth_without_a0_a1_history_gets_separate_classification():
+    candidate = {
+        "symbol": "TEST", "slug": "ins-123", "ins_code": "123",
+        "isin": "IRO1TEST0001", "company_name": "Test", "sector_code": "1234",
+    }
+    result = derive_row(candidate, {
+        "DAILY": [], "PA": [], "SC": [],
+        "CODAL": [{"letterCode": "some-codal-record"}],
+        "IDENTITY": {
+            "instrumentID": "IRO1TEST0001",
+            "cIsin": "IRO1DIFFERENT",
+            "subSector": {"cSoSecVal": 1234},
+        },
+        "INFO": {
+            "insCode": "123",
+            "lastDate": 0,
+            "qTotTran5JAvg": 0,
+            "cgrValCotTitle": "بازار چهارم بورس",
+        },
+    }, date(2026, 12, 29))
+
+    assert result["_classification_status"] == "market_fourth_no_price_history"
+    assert result["_market_group_field"] == "cgrValCotTitle"
+    assert result["_market_group_title"] == "بازار چهارم بورس"
+    assert result["_a0_a1_missing"] is True
+    assert result["_identity_verified"] is True
+    assert result["_codal_records_observed"] == 1
+    assert "instrument_status" not in result
+
+
+def test_market_fourth_classification_does_not_mark_symbol_completed_or_inactive():
+    manifest = {
+        "completed": ["ins-123"],
+        "inactive": ["ins-123"],
+        "blocked": {"ins-123": ["old blocker"]},
+        "classifications": {},
+    }
+
+    record_manifest_classification(
+        manifest,
+        "ins-123",
+        "market_fourth_no_price_history",
+        {
+            "_identity_verified": True,
+            "_market_group_title": "بازار چهارم بورس",
+        },
+    )
+
+    assert manifest["completed"] == []
+    assert manifest["inactive"] == []
+    assert manifest["blocked"] == {}
+    assert manifest["market_fourth_no_price_history"] == ["ins-123"]
+    assert manifest["classifications"]["ins-123"]["status"] == (
+        "market_fourth_no_price_history"
+    )
+
+
+def test_non_fourth_market_with_missing_chart_history_remains_blocked():
+    candidate = {
+        "symbol": "TEST", "slug": "ins-123", "ins_code": "123",
+        "isin": "IRO1TEST0001", "company_name": "Test", "sector_code": "1234",
+    }
+    with pytest.raises(CaptureError, match="A0 history missing"):
+        derive_row(candidate, {
+            "DAILY": [], "PA": [], "SC": [],
+            "IDENTITY": {
+                "instrumentID": "IRO1TEST0001",
+                "subSector": {"cSoSecVal": 1234},
+            },
+            "INFO": {
+                "insCode": "123",
+                "lastDate": 0,
+                "qTotTran5JAvg": 0,
+                "cgrValCotTitle": "بازار سوم بورس",
+            },
+        }, date(2026, 12, 29))
