@@ -818,9 +818,17 @@ def run_offline_rebuild(args, parser) -> int:
             manifest["raw_sources"][candidate["slug"]] = artifacts
             manifest["warnings"].pop(candidate["slug"], None)
         atomic_json(output / "capture_manifest.json", manifest)
+        classification = manifest.get("classifications", {}).get(
+            candidate["slug"], {}
+        )
+        label = (
+            "OK" if candidate["slug"] in manifest["completed"]
+            else "MARKET4_NO_PRICE"
+            if classification.get("status") == "market_fourth_no_price_history"
+            else "BLOCKED"
+        )
         print(
-            f"[{index}/{len(rows)}] {candidate['symbol']} "
-            f"{'OK' if candidate['slug'] in manifest['completed'] else 'BLOCKED'}",
+            f"[{index}/{len(rows)}] {candidate['symbol']} {label}",
             flush=True,
         )
 
@@ -1000,7 +1008,16 @@ def main() -> int:
             manifest.setdefault("warnings", {}).pop(candidate["slug"], None)
 
         atomic_json(manifest_path, manifest)
-        print(f"[{index}/{len(rows)}] {candidate['symbol']} {'OK' if candidate['slug'] in manifest['completed'] else 'BLOCKED'}", flush=True)
+        classification = manifest.get("classifications", {}).get(
+            candidate["slug"], {}
+        )
+        label = (
+            "OK" if candidate["slug"] in manifest["completed"]
+            else "MARKET4_NO_PRICE"
+            if classification.get("status") == "market_fourth_no_price_history"
+            else "BLOCKED"
+        )
+        print(f"[{index}/{len(rows)}] {candidate['symbol']} {label}", flush=True)
 
     csv_path = out / "pilot_snapshot_metrics.csv"
     with csv_path.open("w", encoding="utf-8-sig", newline="") as stream:
