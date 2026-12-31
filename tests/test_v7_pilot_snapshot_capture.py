@@ -662,3 +662,117 @@ def test_derive_row_matches_daily_turnover_for_gregorian_and_jalali_dates(
 
     assert row["avg_daily_turnover_20d"] == (expected_turnover + 1600.0) / 2
     assert row["data_gap_days"] == 18
+
+
+def test_offline_acquisition_reads_verified_raw_files_without_network_or_mutation(
+    tmp_path, monkeypatch
+):
+    from scripts.research.adjustment.acquisition import capture_pilot_snapshot as capture
+
+    candidate = {
+        "symbol": "TEST", "slug": "ins-123", "ins_code": "123",
+        "isin": "IRO1TEST0001", "company_name": "Test", "sector_code": "1234",
+    }
+    folder = tmp_path / candidate["slug"]
+    folder.mkdir()
+    payloads = {
+        "a0.response": b"20261229,100,90,95,98,1,97;",
+        "a1.response": b"20261229,100,90,95,98,1,97;",
+        "daily.response": b'{"closingPriceDaily":[]}',
+        "pa.response": b'{"priceAdjust":[]}',
+        "sc.response": b'{"instrumentShareChange":[]}',
+        "identity.response": (
+            b'{"instrumentIdentity":{"instrumentID":"IRO1TEST0001",'
+            b'"cIsin":"IRO1TEST0001","subSector":{"cSoSecVal":1234}}}'
+        ),
+        "info.response": b'{"instrumentInfo":{"insCode":"123","zTitad":1000}}',
+        "codal.response": b'{"preparedData":[]}',
+    }
+    expected = {}
+    original_hashes = {}
+    for filename, raw in payloads.items():
+        path = folder / filename
+        path.write_bytes(raw)
+        original_hashes[filename] = capture.sha(raw)
+        name = filename.split(".", 1)[0].upper()
+        expected[name] = {
+            "sha256": capture.sha(raw),
+            "url": f"https://example.invalid/{name.lower()}",
+        }
+
+    def forbidden_request(*args, **kwargs):
+        raise AssertionError("offline rebuild attempted a network request")
+
+    monkeypatch.setattr(capture, "request", forbidden_request)
+    bodies, coverage, errors, warnings, artifacts = capture.acquire_symbol_offline(
+        candidate, tmp_path, expected
+    )
+
+    assert errors == []
+    assert warnings == []
+    assert bodies["A0"][0]["volume"] == 1
+    assert "IDENTITY" in bodies and "INFO" in bodies
+    assert artifacts["A0"]["offline_source"] is True
+    assert artifacts["A0"]["sha256"] == original_hashes["a0.response"]
+    assert {
+        path.name: capture.sha(path.read_bytes())
+        for path in folder.iterdir()
+    } == original_hashes
+
+
+def test_offline_acquisition_blocks_hash_mismatch_without_repairing_raw_file(
+    tmp_path, monkeypatch
+):
+    from scripts.research.adjustment.acquisition import capture_pilot_snapshot as capture
+
+    candidate = {
+        "symbol": "TEST", "slug": "ins-123", "ins_code": "123",
+        "isin": "IRO1TEST0001", "company_name": "Test", "sector_code": "1234",
+    }
+    folder = tmp_path / candidate["slug"]
+    folder.mkdir()
+    raw = b"<html>blocked</html>"
+    target = folder / "a0.response"
+    target.write_bytes(raw)
+
+    monkeypatch.setattr(
+        capture, "request",
+        lambda *args, **kwargs: (_ for _ in ()).throw(
+            AssertionError("offline rebuild attempted a network request")
+        ),
+    )
+    bodies, _, errors, _, artifacts = capture.acquire_symbol_offline(
+        candidate, tmp_path, {"A0": {"sha256": "not-the-real-hash"}}
+    )
+
+    assert "A0" not in bodies
+    assert any("raw response hash mismatch" in error for error in errors)
+    assert artifacts == {}
+    assert target.read_bytes() == raw
+    assert sorted(path.name for path in folder.iterdir()) == ["a0.response"]
+
+
+def test_offline_acquisition_missing_manifest_entry_is_blocked_not_fetched(
+    tmp_path, monkeypatch
+):
+    from scripts.research.adjustment.acquisition import capture_pilot_snapshot as capture
+
+    candidate = {
+        "symbol": "TEST", "slug": "ins-123", "ins_code": "123",
+        "isin": "IRO1TEST0001", "company_name": "Test", "sector_code": "1234",
+    }
+    (tmp_path / candidate["slug"]).mkdir()
+    monkeypatch.setattr(
+        capture, "request",
+        lambda *args, **kwargs: (_ for _ in ()).throw(
+            AssertionError("offline rebuild attempted a network request")
+        ),
+    )
+    bodies, _, errors, _, _ = capture.acquire_symbol_offline(
+        candidate, tmp_path, {}
+    )
+
+    assert bodies == {}
+    assert any("absent from the acquisition manifest" in error for error in errors)
+
+
