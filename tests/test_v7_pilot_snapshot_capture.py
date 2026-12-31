@@ -44,6 +44,56 @@ def test_parse_last_possible_trading_day_reports_unrecognized_payload():
         parse_last_day("<html>blocked</html>")
 
 
+def test_last_day_evidence_preserves_existing_response_for_same_market_date(tmp_path):
+    from scripts.research.adjustment.acquisition.capture_pilot_snapshot import (
+        persist_last_day_evidence, sha,
+    )
+
+    path = tmp_path / "last_possible_trading_day.response"
+    original = b"20261230;20261229"
+    path.write_bytes(original)
+
+    result = persist_last_day_evidence(
+        path, b"20261230;20261230", date(2026, 12, 30)
+    )
+
+    assert path.read_bytes() == original
+    assert result["sha256"] == sha(original)
+    assert result["bytes"] == len(original)
+
+
+def test_last_day_evidence_rejects_market_date_change_without_overwriting(tmp_path):
+    from scripts.research.adjustment.acquisition.capture_pilot_snapshot import (
+        persist_last_day_evidence,
+    )
+
+    path = tmp_path / "last_possible_trading_day.response"
+    original = b"20261229;20261229"
+    path.write_bytes(original)
+
+    with pytest.raises(CaptureError, match="stored LastPossibleDeven response"):
+        persist_last_day_evidence(
+            path, b"20261230;20261230", date(2026, 12, 30)
+        )
+
+    assert path.read_bytes() == original
+
+
+def test_last_day_evidence_creates_new_capture_artifact_atomically(tmp_path):
+    from scripts.research.adjustment.acquisition.capture_pilot_snapshot import (
+        persist_last_day_evidence, sha,
+    )
+
+    path = tmp_path / "raw" / "last_possible_trading_day.response"
+    current = b"20261230;20261230"
+
+    result = persist_last_day_evidence(path, current, date(2026, 12, 30))
+
+    assert path.read_bytes() == current
+    assert result["sha256"] == sha(current)
+    assert result["bytes"] == len(current)
+
+
 def test_chart_parser_rejects_html():
     with pytest.raises(CaptureError, match="empty or HTML"):
         parse_chart(b"<html>challenge</html>")
