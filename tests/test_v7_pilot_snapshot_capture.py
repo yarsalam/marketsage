@@ -200,6 +200,115 @@ def test_acquire_symbol_refetches_invalid_cached_a0_and_preserves_original(tmp_p
     )
 
 
+def test_acquire_symbol_retries_empty_and_html_chart_payloads(tmp_path, monkeypatch):
+    from scripts.research.adjustment.acquisition import capture_pilot_snapshot as capture
+
+    candidate = {
+        "symbol": "TEST", "slug": "ins-123", "ins_code": "123",
+        "isin": "IRO1TEST0001", "company_name": "Test", "sector_code": "1234",
+    }
+    attempts = {"A0": 0, "A1": 0}
+
+    def fake_request(url, timeout, retries, pace):
+        if "t=ph&a=0" in url:
+            attempts["A0"] += 1
+            return b"" if attempts["A0"] == 1 else b"20261227,100,90,95,98,1,97;"
+        if "t=ph&a=1" in url:
+            attempts["A1"] += 1
+            return (
+                b"<html>temporary challenge</html>"
+                if attempts["A1"] == 1
+                else b"20261227,100,90,95,98,1,97;"
+            )
+        if "GetClosingPriceDailyList" in url:
+            return b'{"closingPriceDaily":[]}'
+        if "GetPriceAdjustList" in url:
+            return b'{"priceAdjust":[]}'
+        if "GetInstrumentShareChange" in url:
+            return b'{"instrumentShareChange":[]}'
+        if "GetInstrumentIdentity" in url:
+            return b'{"instrumentIdentity":{"instrumentID":"IRO1TEST0001","cIsin":"IRO1TEST0001","subSector":{"cSoSecVal":1234}}}'
+        if "GetInstrumentInfo" in url:
+            return b'{"instrumentInfo":{"insCode":"123"}}'
+        if "GetPreparedDataByInsCode" in url:
+            return b'{"preparedData":[]}'
+        raise AssertionError(url)
+
+    monkeypatch.setattr(capture, "request", fake_request)
+    monkeypatch.setattr(capture.time, "sleep", lambda _: None)
+
+    bodies, _, errors, warnings, artifacts = capture.acquire_symbol(
+        candidate, tmp_path, timeout=1, retries=1, pace=0
+    )
+
+    assert attempts == {"A0": 2, "A1": 2}
+    assert bodies["A0"][0]["volume"] == 1
+    assert bodies["A1"][0]["volume"] == 1
+    assert errors == []
+    assert warnings == []
+    assert artifacts["A0"]["request_attempts"] == 2
+    assert artifacts["A1"]["request_attempts"] == 2
+
+    folder = tmp_path / candidate["slug"]
+    assert (folder / "a0.response").read_bytes().startswith(b"20261227")
+    assert (folder / "a1.response").read_bytes().startswith(b"20261227")
+    failed_a0 = list(folder.glob("a0.response.failed-*"))
+    failed_a1 = list(folder.glob("a1.response.failed-*"))
+    assert len(failed_a0) == 1 and failed_a0[0].read_bytes() == b""
+    assert len(failed_a1) == 1
+    assert failed_a1[0].read_bytes() == b"<html>temporary challenge</html>"
+
+
+def test_acquire_symbol_keeps_chart_blocked_after_content_retries_exhausted(
+    tmp_path, monkeypatch
+):
+    from scripts.research.adjustment.acquisition import capture_pilot_snapshot as capture
+
+    candidate = {
+        "symbol": "TEST", "slug": "ins-123", "ins_code": "123",
+        "isin": "IRO1TEST0001", "company_name": "Test", "sector_code": "1234",
+    }
+
+    def fake_request(url, timeout, retries, pace):
+        if "t=ph&a=0" in url:
+            return b""
+        if "t=ph&a=1" in url:
+            return b"20261227,100,90,95,98,1,97;"
+        if "GetClosingPriceDailyList" in url:
+            return b'{"closingPriceDaily":[]}'
+        if "GetPriceAdjustList" in url:
+            return b'{"priceAdjust":[]}'
+        if "GetInstrumentShareChange" in url:
+            return b'{"instrumentShareChange":[]}'
+        if "GetInstrumentIdentity" in url:
+            return b'{"instrumentIdentity":{"instrumentID":"IRO1TEST0001","cIsin":"IRO1TEST0001","subSector":{"cSoSecVal":1234}}}'
+        if "GetInstrumentInfo" in url:
+            return b'{"instrumentInfo":{"insCode":"123"}}'
+        if "GetPreparedDataByInsCode" in url:
+            return b'{"preparedData":[]}'
+        raise AssertionError(url)
+
+    monkeypatch.setattr(capture, "request", fake_request)
+    monkeypatch.setattr(capture.time, "sleep", lambda _: None)
+
+    bodies, _, errors, _, artifacts = capture.acquire_symbol(
+        candidate, tmp_path, timeout=1, retries=1, pace=0
+    )
+
+    assert "A0" not in bodies
+    assert any(
+        "A0 failed after 2 content/transport attempts" in error
+        and "attempt 2/2" in error
+        for error in errors
+    )
+    assert "A1" in bodies
+    assert "A0" not in artifacts
+    folder = tmp_path / candidate["slug"]
+    assert not (folder / "a0.response").exists()
+    failed_a0 = list(folder.glob("a0.response.failed-*"))
+    assert len(failed_a0) == 1 and failed_a0[0].read_bytes() == b""
+
+
 def test_identity_instrument_id_mismatch_is_rejected_even_when_info_ins_code_matches():
     candidate = {
         "symbol": "آباد", "slug": "ins-59612098290740355",
