@@ -36,6 +36,18 @@ class UniverseCatalogTests(unittest.TestCase):
             self.assertEqual(loaded[0], rows[0])
             self.assertEqual(len(digest), 64)
 
+    def test_rejects_path_traversal_in_symbol_name(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "symbols.csv"
+            rows = write_catalog(path)
+            rows[0]["symbol"] = "../escape"
+            with path.open("w", encoding="utf-8", newline="") as stream:
+                writer = csv.DictWriter(stream, fieldnames=["symbol", "slug", "ins_code"])
+                writer.writeheader()
+                writer.writerows(rows)
+            with self.assertRaisesRegex(UniverseRunError, "unsafe symbol"):
+                load_catalog(path)
+
     def test_rejects_wrong_symbol_count_and_duplicate_identity(self):
         with tempfile.TemporaryDirectory() as directory:
             path = Path(directory) / "symbols.csv"
