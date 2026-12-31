@@ -774,3 +774,109 @@ def test_offline_acquisition_missing_manifest_entry_is_blocked_not_fetched(
 
     assert bodies == {}
     assert any("absent from the acquisition manifest" in error for error in errors)
+
+
+def test_offline_rebuild_isolated_and_never_calls_http(tmp_path, monkeypatch):
+    import csv
+    import json
+    import sys
+    from scripts.research.adjustment.acquisition import capture_pilot_snapshot as capture
+
+    candidate = {"symbol":"TEST","slug":"ins-123","ins_code":"123",
+                 "isin":"IRO1TEST0001","company_name":"Test","sector_code":"1234"}
+    catalog = tmp_path / "catalog.csv"
+    with catalog.open("w", encoding="utf-8", newline="") as stream:
+        writer = csv.DictWriter(stream, fieldnames=list(candidate))
+        writer.writeheader()
+        writer.writerow(candidate)
+    source = tmp_path / "source"
+    folder = source / "raw" / candidate["slug"]
+    folder.mkdir(parents=True)
+    raw_by_name = {
+        "a0": b"20261230,100,90,95,98,10,97;",
+        "a1": b"20261230,100,90,95,98,10,97;",
+        "daily": b'{"closingPriceDaily":[{"dEven":20261230,"qTotCap":1200}]}',
+        "pa": b'{"priceAdjust":[]}', "sc": b'{"instrumentShareChange":[]}',
+        "identity": b'{"instrumentIdentity":{"instrumentID":"IRO1TEST0001","cIsin":"IRO1TEST0001","subSector":{"cSoSecVal":1234}}}',
+        "info": b'{"instrumentInfo":{"insCode":"123","zTitad":1000}}',
+        "codal": b'{"preparedData":[]}',
+    }
+    records = {}
+    for filename, raw in raw_by_name.items():
+        path = folder / f"{filename}.response"
+        path.write_bytes(raw)
+        records[filename.upper()] = {
+            "path":str(path),"bytes":len(raw),"sha256":capture.sha(raw),
+            "url":f"https://example.invalid/{filename}","recovered_invalid_cache":False,
+        }
+    last = b"20261230;20261230"
+    last_path = source / "raw" / "last_possible_trading_day.response"
+    last_path.write_bytes(last)
+    (source / "capture_manifest.json").write_text(json.dumps({
+        "schema":"marketsage.pilot.snapshot.capture.v1","as_of_date":"2026-12-30",
+        "catalog_sha256":capture.sha(catalog.read_bytes()),
+        "raw_sources":{candidate["slug"]:records},
+        "last_possible_trading_day":{"path":str(last_path),"bytes":len(last),"sha256":capture.sha(last)},
+    }),encoding="utf-8")
+
+    monkeypatch.setattr(capture,"request",lambda *a,**k: (_ for _ in ()).throw(AssertionError("HTTP forbidden")))
+    output=tmp_path/"offline-output"
+    monkeypatch.setattr(sys,"argv",["capture_pilot_snapshot.py","--catalog",str(catalog),
+        "--output-dir",str(output),"--offline-rebuild","--source-capture",str(source)])
+    assert capture.main()==2
+    result=json.loads((output/"capture_manifest.json").read_text())
+    assert result["network_requests_made"]==0
+    assert result["metrics_rows"]==1 and result["completed"]==[candidate["slug"]]
+    assert result["blocked"]=={} and result["production_approved"] is False
+    assert result["status"]=="OFFLINE_REBUILD_INSUFFICIENT_ROWS"
+    with (output/"pilot_snapshot_metrics.csv").open(encoding="utf-8-sig") as stream:
+        rows=list(csv.DictReader(stream))
+    assert rows[0]["avg_daily_turnover_20d"]=="1200.0"
+    assert last_path.read_bytes()==last
+
+
+def test_offline_rebuild_blocks_unrecorded_raw_without_mutating_source(tmp_path):
+    import csv, json
+    from scripts.research.adjustment.acquisition import capture_pilot_snapshot as capture
+    candidate={"symbol":"TEST","slug":"ins-123","ins_code":"123","isin":"IRO1TEST0001",
+               "company_name":"Test","sector_code":"1234"}
+    catalog=tmp_path/"catalog.csv"
+    with catalog.open("w",encoding="utf-8",newline="") as stream:
+        writer=csv.DictWriter(stream,fieldnames=list(candidate)); writer.writeheader(); writer.writerow(candidate)
+    source=tmp_path/"source"; folder=source/"raw"/candidate["slug"]; folder.mkdir(parents=True)
+    raw=b"20261230,100,90,95,98,10,97;"; a0=folder/"a0.response"; a0.write_bytes(raw)
+    last=b"20261230;20261230"; last_path=source/"raw"/"last_possible_trading_day.response"; last_path.write_bytes(last)
+    (source/"capture_manifest.json").write_text(json.dumps({
+        "schema":"marketsage.pilot.snapshot.capture.v1","as_of_date":"2026-12-30",
+        "catalog_sha256":capture.sha(catalog.read_bytes()),"raw_sources":{},
+        "last_possible_trading_day":{"path":str(last_path),"bytes":len(last),"sha256":capture.sha(last)},
+    }),encoding="utf-8")
+    output=tmp_path/"out"
+    assert capture.rebuild_from_raw(catalog,source,output)==2
+    result=json.loads((output/"capture_manifest.json").read_text())
+    assert "absent from source manifest" in result["blocked"][candidate["slug"]][0]
+    assert a0.read_bytes()==raw
+
+
+def test_offline_rebuild_rejects_catalog_hash_mismatch(tmp_path):
+    import json
+    from scripts.research.adjustment.acquisition import capture_pilot_snapshot as capture
+    catalog=tmp_path/"catalog.csv"
+    catalog.write_text("symbol,slug,ins_code,isin,company_name,sector_code\nTEST,ins-1,1,IRO1TEST0001,Test,1234\n")
+    source=tmp_path/"source"; (source/"raw").mkdir(parents=True)
+    last=b"20261230;20261230"; lp=source/"raw"/"last_possible_trading_day.response"; lp.write_bytes(last)
+    (source/"capture_manifest.json").write_text(json.dumps({
+        "schema":"marketsage.pilot.snapshot.capture.v1","as_of_date":"2026-12-30",
+        "catalog_sha256":"wrong","raw_sources":{},
+        "last_possible_trading_day":{"bytes":len(last),"sha256":capture.sha(last)},
+    }))
+    with pytest.raises(CaptureError,match="catalog hash"):
+        capture.rebuild_from_raw(catalog,source,tmp_path/"out")
+
+
+def test_offline_rebuild_refuses_output_inside_source(tmp_path):
+    from scripts.research.adjustment.acquisition import capture_pilot_snapshot as capture
+    source=tmp_path/"source"; source.mkdir()
+    with pytest.raises(CaptureError,match="must not be inside"):
+        capture.rebuild_from_raw(tmp_path/"catalog.csv",source,source/"nested")
+
