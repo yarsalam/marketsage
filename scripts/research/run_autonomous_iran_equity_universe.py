@@ -66,6 +66,11 @@ def load_catalog(path: Path, expected_count: int = 60) -> tuple[list[dict[str, s
     for row in rows:
         if not row["symbol"] or not row["slug"] or not row["ins_code"]:
             raise UniverseRunError("each row requires non-empty symbol, slug and ins_code")
+        if (len(row["symbol"]) > 120 or row["symbol"].startswith("-")
+                or row["symbol"] in {".", ".."}
+                or any(char in row["symbol"] for char in ("/", "\\\\", "\\x00"))
+                or any(ord(char) < 32 for char in row["symbol"])):
+            raise UniverseRunError(f"unsafe symbol path/argument value: {row['symbol']!r}")
         if not row["ins_code"].isdigit():
             raise UniverseRunError(f"ins_code must be numeric for {row['symbol']}")
         if not _SLUG.fullmatch(row["slug"]):
