@@ -4,7 +4,7 @@
 
 Run TSETMC and CODAL acquisition independently for a symbol, preserve raw responses and hashes, calculate a provisional feed-based adjusted OHLCV series from whatever valid TSETMC data arrived, and emit a gap report. A failure or missing document at one provider must not stop the other provider or suppress calculations that are still possible.
 
-The current executable pilot is Foolad (فولاد, insCode 46348559193224090). The acquisition components are reusable; the current strict historical builder and event assumptions are still Foolad-specific.
+The strict document-backed historical builder and its event assumptions are currently Foolad-specific. The generic multi-symbol runner can produce provisional feed-based outputs and per-symbol gap reports for the Pilot 60, but it does not make non-Foolad event ledgers or strict adjustment approvals available.
 
 ## Run locally
 
