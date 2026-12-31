@@ -15,7 +15,7 @@ def test_jalali_conversion_known_market_date():
 
 
 def test_parse_last_possible_trading_day():
-    assert parse_last_day("14051208;14051207") == jalali_to_gregorian(1405, 12, 8)
+    assert parse_last_day("14051208;14051007") == jalali_to_gregorian(1405, 12, 8)
 
 def test_parse_last_possible_trading_day_gregorian_duplicate_pair():
     assert parse_last_day("20261229;20261229") == date(2026, 12, 29)
@@ -34,7 +34,7 @@ def test_parse_last_possible_trading_day_gregorian_variants(payload):
     "1405-12-08",
     "۱۴۰۵/۱۲/۰۸",
     "١٤٠٥-١٢-٠٨",
-    "LastPossibleDeven=14051208;14051207",
+    "LastPossibleDeven=14051208;14051007",
 ])
 def test_parse_last_possible_trading_day_format_variants(payload):
     assert parse_last_day(payload) == jalali_to_gregorian(1405, 12, 8)
@@ -343,7 +343,7 @@ def test_missing_a0_is_classified_inactive_only_with_complete_zero_activity_evid
         "DAILY": [
             {"dEven": 14051208, "qTotTran5J": 0, "qTotCap": 0,
              "zTotTran": 0, "pClosing": 100, "pDrCotVal": 100},
-            {"dEven": 14051207, "qTotTran5J": 0, "qTotCap": 0,
+            {"dEven": 14051007, "qTotTran5J": 0, "qTotCap": 0,
              "zTotTran": 0, "pClosing": 99, "pDrCotVal": 0},
         ],
         "PA": [], "SC": [],
@@ -625,7 +625,7 @@ def test_parse_tsetmc_daily_date_supports_both_observed_calendars(raw_date, expe
     "daily_date, expected_turnover",
     [
         (20261228, 1200.0),
-        (14051207, 800.0),
+        (14051007, 800.0),
     ],
 )
 def test_derive_row_matches_daily_turnover_for_gregorian_and_jalali_dates(
