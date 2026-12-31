@@ -6,6 +6,7 @@ const API_BASE = process.env.NEXT_PUBLIC_API_URL ?? "";
 
 const axiosInstance = axios.create({
   baseURL: API_BASE,
+  withCredentials: true,
   headers: { "Content-Type": "application/json" },
 });
 
