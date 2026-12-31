@@ -38,6 +38,7 @@ class AdaptedSeries:
     applied_factors: tuple[AppliedFactor, ...]
     instrument_hash: str
     policy_version: str
+    currency: str = "IRR"
 
 
 def _factor_from_gate(result: GateResult, expected_type):
@@ -177,4 +178,5 @@ def adapt_approved_factors(
     if len(versions) > 1:
         raise ApprovedFactorAdapterError("mixed V7 policy versions in one adjustment batch")
     policy_version = next(iter(versions), "NO_APPROVED_FACTORS")
-    return AdaptedSeries(tuple(output), tuple(factors), instrument_hash, policy_version)
+    return AdaptedSeries(tuple(output), tuple(factors), instrument_hash, policy_version,
+                         instrument.currency)

@@ -22,15 +22,17 @@ REQUIRED = {
     "corporate_action_types", "data_gap_days", "unresolved_event_count",
     "source_coverage", "last_trade_date", "instrument_status",
 }
-COVERAGE_SOURCES = {"A0", "A1", "DAILY", "PA", "SC", "CODAL"}
+COVERAGE_SOURCES = {"A0", "A1", "DAILY", "PA", "SC", "TSETMC_CODAL_MIRROR"}
 
 
 class SelectionError(ValueError):
     """Input is insufficient or inconsistent for a defensible pilot selection."""
 
 
-def _integer(row: dict[str, str], field: str, *, minimum: int = 0) -> int:
+def _integer(row: dict[str, str], field: str, *, minimum: int = 0, allow_missing: bool = False) -> int | None:
     raw = row[field].strip()
+    if not raw and allow_missing:
+        return None
     try:
         value = int(raw)
     except (TypeError, ValueError) as exc:
@@ -40,13 +42,17 @@ def _integer(row: dict[str, str], field: str, *, minimum: int = 0) -> int:
     return value
 
 
-def _number(row: dict[str, str], field: str, *, positive: bool = False) -> float:
+def _number(row: dict[str, str], field: str, *, positive: bool = False, allow_missing: bool = False) -> float | None:
     raw = row[field].strip()
+    if not raw and allow_missing:
+        return None
     try:
         value = float(raw)
     except (TypeError, ValueError) as exc:
         raise SelectionError(f"{field} must be numeric: {raw!r}") from exc
     if not math.isfinite(value) or (value <= 0 if positive else value < 0):
+        if allow_missing and value == 0:
+            return None
         op = "positive" if positive else "non-negative"
         raise SelectionError(f"{field} must be {op}")
     return value
@@ -75,9 +81,8 @@ def load_snapshot(path: Path, expected_as_of_date: str) -> tuple[list[dict], str
             raise SelectionError(f"missing required columns: {missing}")
         raw_records = list(reader)
 
-    # Establish snapshot coherence before validating per-row metrics. This
-    # ensures a mixed-snapshot file is reported as such even if one row also
-    # contains a date inconsistency.
+    # Check snapshot coherence before row-level validation so a mixed snapshot
+    # is reported even when one row also has an invalid last_trade_date.
     snapshot_dates = []
     for line_no, raw in enumerate(raw_records, 2):
         if not any((raw.get(key) or "").strip() for key in REQUIRED):
@@ -85,7 +90,9 @@ def load_snapshot(path: Path, expected_as_of_date: str) -> tuple[list[dict], str
         try:
             snapshot_dates.append(date.fromisoformat((raw.get("as_of_date") or "").strip()))
         except ValueError as exc:
-            raise SelectionError(f"line {line_no}: as_of_date must use YYYY-MM-DD") from exc
+            raise SelectionError(
+                f"line {line_no}: as_of_date must use YYYY-MM-DD"
+            ) from exc
     if not snapshot_dates:
         raise SelectionError("snapshot is empty")
     snapshots = set(snapshot_dates)
@@ -117,11 +124,12 @@ def load_snapshot(path: Path, expected_as_of_date: str) -> tuple[list[dict], str
             item = dict(row)
             item["_as_of"] = as_of
             item["_last_trade"] = last_trade
-            item["_turnover"] = _number(row, "avg_daily_turnover_20d", positive=True)
-            item["_market_cap"] = _number(row, "market_cap", positive=True)
-            for field in ("trading_days_20d", "positive_volume_days_20d",
-                          "corporate_action_count", "data_gap_days", "unresolved_event_count"):
+            item["_turnover"] = _number(row, "avg_daily_turnover_20d", allow_missing=True)
+            item["_market_cap"] = _number(row, "market_cap", positive=True, allow_missing=True)
+            for field in ("trading_days_20d", "positive_volume_days_20d"):
                 item["_" + field] = _integer(row, field)
+            for field in ("corporate_action_count", "data_gap_days", "unresolved_event_count"):
+                item["_" + field] = _integer(row, field, allow_missing=True)
             if item["_trading_days_20d"] > 20 or item["_positive_volume_days_20d"] > item["_trading_days_20d"]:
                 raise SelectionError(f"line {line_no}: inconsistent 20-day trading counts")
             item["_coverage"] = _coverage(row["source_coverage"])
@@ -129,7 +137,7 @@ def load_snapshot(path: Path, expected_as_of_date: str) -> tuple[list[dict], str
                 x.strip().upper() for x in row["corporate_action_types"].replace(",", "|").replace(";", "|").split("|")
                 if x.strip()
             }))
-            if item["_corporate_action_count"] and not item["_action_types"]:
+            if item["_corporate_action_count"] and item["_corporate_action_count"] > 0 and not item["_action_types"]:
                 raise SelectionError(f"line {line_no}: action count exists without action types")
             rows.append(item)
     if not rows:
@@ -148,6 +156,8 @@ def load_snapshot(path: Path, expected_as_of_date: str) -> tuple[list[dict], str
         raise SelectionError("duplicate ISIN")
     if len({r["slug"] for r in rows}) != len(rows):
         raise SelectionError("duplicate slug")
+    if len({r["symbol"] for r in rows}) != len(rows):
+        raise SelectionError("duplicate symbol")
     return rows, next(iter(snapshots)).isoformat(), digest
 
 
@@ -181,14 +191,15 @@ def select_pilot(rows: list[dict], as_of_date: str, source_sha256: str) -> dict:
             })
 
     liquidity = sorted(
-        (r for r in rows if r["_trading_days_20d"] >= 15 and r["_positive_volume_days_20d"] >= 10),
-        key=lambda r: (-r["_turnover"], -r["_market_cap"], r["ins_code"]),
+        (r for r in rows if r["_trading_days_20d"] >= 15 and r["_positive_volume_days_20d"] >= 10
+         and r["_turnover"] is not None and r["_turnover"] > 0),
+        key=lambda r: (-(r["_turnover"] or 0), -(r["_market_cap"] or 0), r["ins_code"]),
     )
     add("LIQUIDITY", liquidity, 20, lambda r: "Top 20 eligible by 20-day average daily turnover; market cap breaks ties.")
 
     remaining = [r for r in rows if r["ins_code"] not in used]
     sector_ranked = sorted(remaining, key=lambda r: (
-        -r["_turnover"], -r["_market_cap"], r["sector_code"], r["ins_code"]
+        -(r["_turnover"] or 0), -(r["_market_cap"] or 0), r["sector_code"], r["ins_code"]
     ))
     sector_diverse = []
     seen_sectors = set()
@@ -200,19 +211,28 @@ def select_pilot(rows: list[dict], as_of_date: str, source_sha256: str) -> dict:
         lambda r: "First selected symbol from this sector, ranked by turnover then market cap.")
 
     remaining = [r for r in rows if r["ins_code"] not in used]
-    complex_events = sorted((r for r in remaining if r["_corporate_action_count"] > 0), key=lambda r: (
-        -r["_corporate_action_count"], -len(r["_action_types"]),
-        -r["_data_gap_days"], r["ins_code"]
+    complex_events = sorted((r for r in remaining if r["_corporate_action_count"] is not None
+                             and r["_corporate_action_count"] > 0), key=lambda r: (
+        -(r["_corporate_action_count"] or 0), -len(r["_action_types"]),
+        -(r["_data_gap_days"] or 0), r["ins_code"]
     ))
     add("CORPORATE_ACTION_COMPLEXITY", complex_events, 10,
         lambda r: "Highest historical corporate-action count; action-type diversity and gaps break ties.")
 
     remaining = [r for r in rows if r["ins_code"] not in used]
     data_challenges = sorted((r for r in remaining if
-                              r["_unresolved_event_count"] > 0 or r["_data_gap_days"] > 0
+                              r["_unresolved_event_count"] is None or (r["_unresolved_event_count"] or 0) > 0
+                              or r["_data_gap_days"] is None or (r["_data_gap_days"] or 0) > 0
+                              or r["_turnover"] is None or r["_market_cap"] is None
                               or len(r["_coverage"]) < len(COVERAGE_SOURCES)), key=lambda r: (
-        -r["_unresolved_event_count"], -r["_data_gap_days"],
-        len(r["_coverage"]), -r["_corporate_action_count"], r["ins_code"]
+        0 if r["_unresolved_event_count"] is None else 1,
+        -(r["_unresolved_event_count"] or 0),
+        0 if r["_data_gap_days"] is None else 1,
+        -(r["_data_gap_days"] or 0),
+        len(r["_coverage"]),
+        0 if r["_turnover"] is None else 1,
+        0 if r["_market_cap"] is None else 1,
+        -(r["_corporate_action_count"] or 0), r["ins_code"]
     ))
     add("DATA_QUALITY_CHALLENGE", data_challenges, 10,
         lambda r: "Highest unresolved-event count, then data gaps, then lowest source coverage.")
@@ -235,8 +255,13 @@ def select_pilot(rows: list[dict], as_of_date: str, source_sha256: str) -> dict:
                                    "source_coverage_count asc", "corporate_action_count desc"],
             "limitations": [
                 "Selection is a research sampling design, not an investment recommendation.",
+                "Candidate coverage is limited to the supplied TSETMC catalog; unlisted new candidates cannot be selected.",
+                "Instrument active status is a recent-trading proxy, not a legal listing-status certification.",
+                "Corporate-action counts are raw PA/SC source-record counts; duplicate or overlapping records may remain.",
+                "Unresolved-event count is the unreconciled PA/SC record count until CODAL legal-event matching is completed.",
                 "All inputs must come from one coherent as_of_date snapshot.",
                 "Source coverage labels are evidence-presence indicators, not quality approvals.",
+                "TSETMC_CODAL_MIRROR is not direct CODAL evidence; direct CODAL documents require a separate acquisition and reconciliation stage.",
                 "Selected instruments still require identity, source, event and output QA.",
                 "No production approval or accepted adjusted series is implied.",
             ],

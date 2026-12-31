@@ -26,7 +26,7 @@ def _row(i: int, **overrides):
         "trading_days_20d": "20", "positive_volume_days_20d": "18",
         "corporate_action_count": str(i % 7), "corporate_action_types": "PA|SC" if i % 7 else "",
         "data_gap_days": str(i % 5), "unresolved_event_count": str(i % 3),
-        "source_coverage": "A0|A1|DAILY|PA|SC|CODAL",
+        "source_coverage": "A0|A1|DAILY|PA|SC|TSETMC_CODAL_MIRROR",
         "last_trade_date": "2026-12-27", "instrument_status": "A",
     }
     row.update({k: str(v) for k, v in overrides.items()})
@@ -70,7 +70,7 @@ def test_missing_required_metric_fails_closed(tmp_path):
 
 def test_mixed_snapshot_dates_fail_closed(tmp_path):
     path = tmp_path / "mixed.csv"
-    _write(path, [_row(1), _row(2, as_of_date="2026-12-26")])
+    _write(path, [_row(1), _row(2, as_of_date="2026-12-26", last_trade_date="2026-12-26")])
     with pytest.raises(SelectionError, match="mixed as_of_date"):
         load_snapshot(path, "2026-12-27")
 
@@ -105,6 +105,34 @@ def test_complexity_cohort_requires_actual_corporate_actions(tmp_path):
     snapshot, as_of, digest = load_snapshot(path, "2026-12-27")
     with pytest.raises(SelectionError, match="CORPORATE_ACTION_COMPLEXITY"):
         select_pilot(snapshot, as_of, digest)
+
+
+def test_missing_optional_metrics_are_retained_for_data_quality_cohort(tmp_path):
+    path = tmp_path / "partial.csv"
+    rows = [_row(i) for i in range(1, 101)]
+    rows[-1].update({
+        "avg_daily_turnover_20d": "",
+        "market_cap": "",
+        "corporate_action_count": "",
+        "data_gap_days": "",
+        "unresolved_event_count": "",
+        "corporate_action_types": "PA",
+        "source_coverage": "A0|DAILY",
+    })
+    _write(path, rows)
+    snapshot, as_of, digest = load_snapshot(path, "2026-12-27")
+    result = select_pilot(snapshot, as_of, digest)
+    assert result["selected_count"] == 60
+    challenge = [x for x in result["selected_symbols"] if x["cohort"] == "DATA_QUALITY_CHALLENGE"]
+    assert any(x["ins_code"] == rows[-1]["ins_code"] for x in challenge)
+
+
+def test_duplicate_symbol_names_fail_closed(tmp_path):
+    path = tmp_path / "duplicate-symbol.csv"
+    _write(path, [_row(1), _row(2, symbol="S1")])
+    with pytest.raises(SelectionError, match="duplicate symbol"):
+        load_snapshot(path, "2026-12-27")
+
 
 def test_mixed_snapshot_error_precedes_row_date_validation(tmp_path):
     path = tmp_path / "mixed-invalid-row.csv"

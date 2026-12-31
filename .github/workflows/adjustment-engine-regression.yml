@@ -16,6 +16,8 @@ on:
       - "scripts/research/adjustment/acquisition/**"
       - "scripts/research/adjustment_orchestrator.py"
       - "tests/test_adjustment_orchestrator.py"
+      - "tests/test_verified_inventory_from_codal_collector.py"
+      - "tests/test_codal_document_processing_pipeline.py"
       - "tests/test_foolad_v4_committed_replay.py"
       - "tests/test_foolad_codal_event_reconciliation.py"
       - "scripts/research/adjustment/acquisition/test_inventory_codal_pdf.py"
@@ -36,6 +38,8 @@ on:
       - "scripts/research/adjustment/acquisition/**"
       - "scripts/research/adjustment_orchestrator.py"
       - "tests/test_adjustment_orchestrator.py"
+      - "tests/test_verified_inventory_from_codal_collector.py"
+      - "tests/test_codal_document_processing_pipeline.py"
       - "tests/test_foolad_v4_committed_replay.py"
       - "tests/test_foolad_codal_event_reconciliation.py"
       - "tests/test_pa_sc_validation.py"
@@ -74,6 +78,14 @@ jobs:
             scripts/research/adjustment/acquisition/test_download_codal_v2_0_5.py \
             scripts/research/adjustment/acquisition/test_codal_downloader_v2_0_5_manifest_path_hotfix.py \
             scripts/research/adjustment/acquisition/test_inventory_codal_pdf.py \
+            tests/test_codal_pdf_text_extraction.py \
+            tests/test_codal_economic_claim_extraction.py \
+            tests/test_codal_claim_review_packet_attachment.py \
+            tests/test_codal_document_processing_pipeline.py \
+            tests/test_verified_inventory_from_codal_collector.py \
+            tests/test_v7_codal_evidence_candidates.py \
+            tests/test_v7_codal_review_packet.py \
+            tests/test_codal_evidence_index_verification.py \
             tests/test_adjustment_orchestrator.py \
             tests/test_pa_sc_validation.py \
             tests/test_v6_core.py \
@@ -83,8 +95,15 @@ jobs:
             tests/test_v7_adapter_gate.py \
             tests/test_v7_engine_adapter.py \
             tests/test_v7_pipeline.py \
+            tests/test_v7_cashflow_gate.py \
+            tests/test_v7_total_return.py \
+            tests/test_legacy_total_return_guard.py \
             tests/test_v7_candidate_universe.py \
-            tests/test_v7_pilot_60_selection.py
+            tests/test_v7_pilot_60_selection.py \
+            tests/test_v7_pilot_snapshot_capture.py \
+            tests/test_v7_pilot_codal_acquisition.py \
+            tests/test_v7_pilot_orchestrator_config.py \
+            tests/test_v7_pilot_acquisition_report.py
       - name: Compile adjustment packages
         run: |
           python -m compileall -q \

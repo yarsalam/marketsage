@@ -9,6 +9,12 @@ on:
       - "scripts/research/adjustment/audit/run_foolad_live_replay.py"
       - "scripts/research/adjustment/acquisition/marketsage_tsetmc_historical_downloader.py"
       - "scripts/research/adjustment/acquisition/build_tsetmc_candidate_universe.py"
+      - "scripts/research/adjustment/acquisition/capture_pilot_snapshot.py"
+      - "scripts/research/adjustment/acquisition/select_pilot_60.py"
+      - "scripts/research/adjustment/acquisition/acquire_pilot_codal_evidence.py"
+      - "scripts/research/adjustment/acquisition/build_pilot_60_acquisition_report.py"
+      - "scripts/research/adjustment/acquisition/build_pilot_60_orchestrator_config.py"
+      - "scripts/research/adjustment/acquisition/download_codal_corporate_actions.py"
       - "scripts/research/adjustment/audit/replay_committed_foolad.py"
       - "marketsage_adjustment_engine_v4/**"
       - "data/market-research/iran-equities/adjustment-evidence/foolad/identity.json"
@@ -23,7 +29,7 @@ jobs:
   live-research-replay:
     if: github.event_name == 'workflow_dispatch'
     runs-on: [self-hosted, linux, x64, marketsage-local, marketsage-research]
-    timeout-minutes: 30
+    timeout-minutes: 180
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -40,6 +46,65 @@ jobs:
             --output-csv "$RUNNER_TEMP/tsetmc-candidate-universe.csv" \
             --summary-json "$RUNNER_TEMP/tsetmc-candidate-universe-summary.json"
 
+      - name: Capture enriched TSETMC and CODAL pilot snapshot
+        id: pilot-capture
+        continue-on-error: true
+        timeout-minutes: 60
+        run: |
+          python scripts/research/adjustment/acquisition/capture_pilot_snapshot.py \
+            --catalog "$RUNNER_TEMP/tsetmc-candidate-universe.csv" \
+            --output-dir "$RUNNER_TEMP/pilot-60-snapshot" \
+            --minimum-metrics-rows 60 --pace 0.2 --timeout 30 --retries 2
+
+      - name: Select deterministic pilot 60 from complete snapshot
+        id: pilot-selection
+        if: steps.pilot-capture.outcome == 'success'
+        run: |
+          AS_OF_DATE="$(python -c 'import json,sys; print(json.load(open(sys.argv[1]))["as_of_date"])' \
+            "$RUNNER_TEMP/pilot-60-snapshot/capture_manifest.json")"
+          python scripts/research/adjustment/acquisition/select_pilot_60.py \
+            --input "$RUNNER_TEMP/pilot-60-snapshot/pilot_snapshot_metrics.csv" \
+            --expected-as-of-date "$AS_OF_DATE" \
+            --output-json "$RUNNER_TEMP/pilot-60-snapshot/pilot_60_selection.json"
+      - name: Prepare review-gated 60-symbol Orchestrator config
+        if: steps.pilot-selection.outcome == 'success'
+        run: |
+          python scripts/research/adjustment/acquisition/build_pilot_60_orchestrator_config.py \
+            --selection "$RUNNER_TEMP/pilot-60-snapshot/pilot_60_selection.json" \
+            --output-dir "$RUNNER_TEMP/pilot-60-snapshot/orchestrator-config" \
+            --repo-root "$GITHUB_WORKSPACE" \
+            --evidence-root "$GITHUB_WORKSPACE/data/market-research/iran-equities/adjustment-evidence"
+
+      - name: Acquire direct CODAL evidence for selected pilot 60
+        id: pilot-codal
+        if: steps.pilot-selection.outcome == 'success'
+        continue-on-error: true
+        timeout-minutes: 80
+        run: |
+          python scripts/research/adjustment/acquisition/acquire_pilot_codal_evidence.py \
+            --selection "$RUNNER_TEMP/pilot-60-snapshot/pilot_60_selection.json" \
+            --output-root "$RUNNER_TEMP/pilot-60-codal" \
+            --run-id "pilot60-${{ github.run_id }}" \
+            --max-rounds 20 --max-search-requests 20 --delay 3 --download-delay 1 \
+            --symbols-csv "$RUNNER_TEMP/pilot-60-snapshot/pilot_60_codal_symbols.csv" \
+            --summary-json "$RUNNER_TEMP/pilot-60-snapshot/pilot_60_codal_summary.json" \
+            --evidence-index-json "$RUNNER_TEMP/pilot-60-snapshot/pilot_60_codal_evidence_index.json"
+
+      - name: Build per-symbol Pilot 60 acquisition gap report
+        if: always() && steps.pilot-selection.outcome == 'success'
+        run: |
+          python scripts/research/adjustment/acquisition/build_pilot_60_acquisition_report.py \
+            --selection "$RUNNER_TEMP/pilot-60-snapshot/pilot_60_selection.json" \
+            --capture-manifest "$RUNNER_TEMP/pilot-60-snapshot/capture_manifest.json" \
+            --metrics-csv "$RUNNER_TEMP/pilot-60-snapshot/pilot_snapshot_metrics.csv" \
+            --codal-summary "$RUNNER_TEMP/pilot-60-snapshot/pilot_60_codal_summary.json" \
+            --codal-index "$RUNNER_TEMP/pilot-60-snapshot/pilot_60_codal_evidence_index.json" \
+            --output-json "$RUNNER_TEMP/pilot-60-snapshot/pilot_60_acquisition_report.json"
+
+      - name: Ensure optional pilot evidence artifact directory exists
+        if: always()
+        run: mkdir -p "$RUNNER_TEMP/pilot-60-codal"
+
       - name: Download live TSETMC data and run research-only adjustment replay
         run: |
           python scripts/research/adjustment/audit/run_foolad_live_replay.py \
@@ -53,6 +118,8 @@ jobs:
             ${{ runner.temp }}/foolad-live-research-replay
             ${{ runner.temp }}/tsetmc-candidate-universe.csv
             ${{ runner.temp }}/tsetmc-candidate-universe-summary.json
+            ${{ runner.temp }}/pilot-60-snapshot
+            ${{ runner.temp }}/pilot-60-codal
           if-no-files-found: error
           retention-days: 14
 

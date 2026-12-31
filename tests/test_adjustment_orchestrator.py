@@ -272,3 +272,266 @@ def test_config_rejects_inline_and_file_universes_together(tmp_path):
     config_path.write_text(json.dumps(config, ensure_ascii=False), encoding="utf-8")
     with pytest.raises(PipelineError, match="either symbols or symbols_file"):
         orchestrator.read_config(config_path)
+
+
+
+def test_codal_failure_does_not_prevent_tsetmc_acquisition(tmp_path, monkeypatch):
+    root = tmp_path / "repo"
+    root.mkdir()
+    evidence = root / "evidence"
+    canonical = evidence / "foolad" / "identity.json"
+    canonical.parent.mkdir(parents=True)
+    canonical.write_text('{"insCode":"123"}', encoding="utf-8")
+    config_path = root / "orchestrator.json"
+    config_path.write_text(json.dumps({
+        "schema_version": 1,
+        "repo_root": ".",
+        "evidence_root": "evidence",
+        "run_root": "runs",
+        "symbols": [{"symbol": "فولاد", "slug": "foolad", "ins_code": "123"}],
+        "collectors": {
+            "codal": {"argv": ["codal"], "resume_safe": True},
+            "tsetmc": {"argv": ["tsetmc"], "resume_safe": True},
+        },
+        "identity_glob": "*identity*.json",
+    }, ensure_ascii=False), encoding="utf-8")
+
+    calls = []
+
+    def fake_run_stage(manifest, name, argv, output, *_args, **_kwargs):
+        calls.append(name)
+        if name == "codal":
+            raise StageExecutionError("CODAL network unavailable")
+        output.mkdir(parents=True, exist_ok=True)
+        (output / "identity.json").write_text('{"insCode":"123"}', encoding="utf-8")
+        manifest.setdefault("stages", {})[name] = {"status": "SUCCEEDED"}
+
+    monkeypatch.setattr(orchestrator, "run_stage", fake_run_stage)
+    result = orchestrator.run(config_path, run_id="codal-outage-test")
+
+    assert calls == ["codal", "tsetmc:foolad"]
+    # CODAL failure is retained as a gap but must not stop universe
+    # processing before the per-symbol reconciliation stage is reached.
+    assert result["state"] == "BLOCKED_RECONCILIATION_NOT_CONFIGURED"
+    assert result["change_plan"]["codal_collection_failed"] is True
+    assert result["change_plan"]["codal_review_pending"] is True
+    assert result["change_plan"]["recalculation_blocked_by_review"] is False
+    assert "tsetmc:foolad" in result["source_directories"]
+    assert result["stages"]["tsetmc:foolad"]["status"] == "SUCCEEDED"
+
+
+def test_optional_codal_document_processing_stage_is_resumable_and_review_only(tmp_path, monkeypatch):
+    root = tmp_path / "repo"
+    root.mkdir()
+    evidence = root / "evidence"
+    canonical = evidence / "foolad" / "identity.json"
+    canonical.parent.mkdir(parents=True)
+    canonical.write_text('{"insCode":"123"}', encoding="utf-8")
+    config_path = root / "orchestrator.json"
+    config_path.write_text(json.dumps({
+        "schema_version": 1,
+        "repo_root": ".",
+        "evidence_root": "evidence",
+        "run_root": "runs",
+        "symbols": [{"symbol": "فولاد", "slug": "foolad", "ins_code": "123"}],
+        "collectors": {
+            "codal": {"argv": ["codal"], "resume_safe": True},
+            "tsetmc": {"argv": ["tsetmc"], "resume_safe": True},
+        },
+        "codal_document_processing": {
+            "resume_safe": True,
+            "argv": [
+                "python3", "process_codal_collector_run.py",
+                "--collector-root", "{codal_output_dir}",
+                "--run-id", "{run_id}",
+                "--collector-sha256", "{codal_snapshot_sha256}",
+                "--output-dir", "{codal_processing_dir}",
+            ],
+        },
+        "identity_glob": "*identity*.json",
+    }, ensure_ascii=False), encoding="utf-8")
+
+    calls = []
+
+    def fake_run_stage(manifest, name, argv, output, *_args, **_kwargs):
+        calls.append((name, argv))
+        output.mkdir(parents=True, exist_ok=True)
+        if name == "tsetmc:foolad":
+            (output / "identity.json").write_text('{"insCode":"123"}', encoding="utf-8")
+        else:
+            (output / "artifact.json").write_text('{"review_only":true}', encoding="utf-8")
+        manifest.setdefault("stages", {})[name] = {"status": "SUCCEEDED", "argv": argv}
+
+    monkeypatch.setattr(orchestrator, "run_stage", fake_run_stage)
+    result = orchestrator.run(config_path, run_id="codal-processing-test")
+
+    names = [name for name, _argv in calls]
+    assert names == ["codal", "tsetmc:foolad", "codal_document_processing"]
+    processing_argv = dict((name, argv) for name, argv in calls)["codal_document_processing"]
+    assert "--collector-sha256" in processing_argv
+    assert result["change_plan"]["codal_document_processing_status"] == "SUCCEEDED"
+    assert result["stages"]["codal_document_processing"]["status"] == "SUCCEEDED"
+    assert result["stages"]["codal_document_processing"]["argv"] == processing_argv
+
+
+
+def test_reviewed_codal_packet_bridge_runs_before_reconcile_and_binds_exact_packet_hash(tmp_path, monkeypatch):
+    import hashlib
+
+    root = tmp_path / "repo"
+    root.mkdir()
+    evidence = root / "evidence"
+    canonical_identity = evidence / "foolad" / "identity.json"
+    canonical_identity.parent.mkdir(parents=True)
+    identity_bytes = b'{"insCode":"123"}'
+    canonical_identity.write_bytes(identity_bytes)
+
+    packet_path = evidence / "foolad" / "codal-review-packet-with-claims.json"
+    packet_path.parent.mkdir(parents=True, exist_ok=True)
+    packet_bytes = b'{"schema":"review-packet-fixture"}'
+    packet_path.write_bytes(packet_bytes)
+    packet_digest = hashlib.sha256(packet_bytes).hexdigest()
+
+    identity_file_sha = hashlib.sha256(identity_bytes).hexdigest()
+    identity_material = {
+        "canonical": identity_file_sha,
+        "captured": identity_file_sha,
+    }
+    identity_fingerprint = hashlib.sha256(
+        json.dumps(identity_material, sort_keys=True, separators=(",", ":")).encode()
+    ).hexdigest()
+    approval_path = evidence / "review-approvals.jsonl"
+    approval_path.write_text(json.dumps({
+        "reviewer": "owner",
+        "reviewed_at": "2026-12-30T12:00:00+03:30",
+        "identity_sha256": {"foolad": identity_fingerprint},
+    }) + "\n", encoding="utf-8")
+
+    config_path = root / "orchestrator.json"
+    config_path.write_text(json.dumps({
+        "schema_version": 1,
+        "repo_root": ".",
+        "evidence_root": "evidence",
+        "run_root": "runs",
+        "review_approvals_file": "evidence/review-approvals.jsonl",
+        "symbols": [{"symbol": "فولاد", "slug": "foolad", "ins_code": "123"}],
+        "collectors": {
+            "codal": {"argv": ["codal"], "resume_safe": True},
+            "tsetmc": {"argv": ["tsetmc"], "resume_safe": True},
+        },
+        "reviewed_codal_packet_to_v7": {
+            "packet_path": "{evidence_root}/{slug}/codal-review-packet-with-claims.json",
+            "resume_safe": True,
+            "argv": [
+                "python3", "build_v7_bundle_from_reviewed_codal_packet.py",
+                "--review-packet", "{review_packet_file}",
+                "--symbol", "{symbol}",
+                "--ins-code", "{ins_code}",
+                "--output", "{reviewed_v7_bundle_file}",
+                "--expected-packet-sha256", "{review_packet_sha256}",
+            ],
+        },
+        "reconcile": {
+            "resume_safe": True,
+            "argv": ["reconcile", "--bundle", "{bundle_file}"],
+        },
+        "adjustment": {
+            "resume_safe": True,
+            "argv": ["publish", "--input-dir", "{workspace_dir}", "--output-dir", "{output_dir}"],
+        },
+        "adjustment_input_files": [],
+        "identity_glob": "*identity*.json",
+    }, ensure_ascii=False), encoding="utf-8")
+
+    calls = []
+
+    def fake_run_stage(manifest, name, argv, output, *_args, **_kwargs):
+        calls.append((name, list(argv)))
+        output.mkdir(parents=True, exist_ok=True)
+        if name == "codal":
+            (output / "collector-payload.json").write_text('{"letters":[]}', encoding="utf-8")
+        elif name == "tsetmc:foolad":
+            (output / "identity.json").write_bytes(identity_bytes)
+        elif name == "reviewed_codal_packet_to_v7:foolad":
+            assert packet_digest in argv
+            target = Path(argv[argv.index("--output") + 1])
+            target.parent.mkdir(parents=True, exist_ok=True)
+            target.write_text('{"schema_version":1}', encoding="utf-8")
+        elif name.startswith("reconcile:"):
+            assert str(root / "runs" / "reviewed-bridge-test" / "reviewed-v7" / "foolad" / "v7-review-bundle.json") == argv[argv.index("--bundle") + 1]
+            (output / "reconcile.json").write_text('{"ok":true}', encoding="utf-8")
+        elif name.startswith("adjustment:"):
+            (output / "published.json").write_text('{"ok":true}', encoding="utf-8")
+        manifest.setdefault("stages", {})[name] = {
+            "status": "SUCCEEDED",
+            "argv": argv,
+            "command_sha256": orchestrator.command_fingerprint(argv),
+            "output_fingerprint": fingerprint(output)["sha256"],
+        }
+
+    monkeypatch.setattr(orchestrator, "run_stage", fake_run_stage)
+    result = orchestrator.run(config_path, run_id="reviewed-bridge-test")
+
+    names = [name for name, _argv in calls]
+    assert names == [
+        "codal",
+        "tsetmc:foolad",
+        "reviewed_codal_packet_to_v7:foolad",
+        "reconcile:foolad",
+        "adjustment:foolad",
+    ]
+    reconcile_argv = dict(calls)["reconcile:foolad"]
+    assert reconcile_argv[reconcile_argv.index("--bundle") + 1].endswith(
+        "reviewed-v7/foolad/v7-review-bundle.json"
+    )
+    assert result["reviewed_v7_bundle_paths"]["foolad"].endswith(
+        "reviewed-v7/foolad/v7-review-bundle.json"
+    )
+    assert result["change_plan"]["reviewed_codal_packet_to_v7_status"]["foolad"] == "SUCCEEDED"
+    assert result["symbol_states"]["foolad"]["state"] == "RESEARCH_OUTPUT_CAPTURED"
+
+
+def test_reviewed_codal_packet_bridge_waits_for_human_file_without_running_reconcile(tmp_path, monkeypatch):
+    root = tmp_path / "repo"
+    root.mkdir()
+    evidence = root / "evidence"
+    canonical = evidence / "foolad" / "identity.json"
+    canonical.parent.mkdir(parents=True)
+    canonical.write_text('{"insCode":"123"}', encoding="utf-8")
+    config_path = root / "orchestrator.json"
+    config_path.write_text(json.dumps({
+        "schema_version": 1,
+        "repo_root": ".",
+        "evidence_root": "evidence",
+        "run_root": "runs",
+        "symbols": [{"symbol": "فولاد", "slug": "foolad", "ins_code": "123"}],
+        "collectors": {
+            "codal": {"argv": ["codal"], "resume_safe": True},
+            "tsetmc": {"argv": ["tsetmc"], "resume_safe": True},
+        },
+        "reviewed_codal_packet_to_v7": {
+            "packet_path": "{evidence_root}/{slug}/human-review.json",
+            "resume_safe": True,
+            "argv": ["convert", "--packet", "{review_packet_file}",
+                     "--expected-packet-sha256", "{review_packet_sha256}",
+                     "--output", "{reviewed_v7_bundle_file}"],
+        },
+        "reconcile": {"argv": ["reconcile", "{bundle_file}"]},
+        "adjustment": {"argv": ["publish", "{workspace_dir}", "{output_dir}"]},
+        "identity_glob": "*identity*.json",
+    }, ensure_ascii=False), encoding="utf-8")
+
+    calls = []
+
+    def fake_run_stage(manifest, name, argv, output, *_args, **_kwargs):
+        calls.append(name)
+        output.mkdir(parents=True, exist_ok=True)
+        (output / "payload.json").write_text('{"ok":true}', encoding="utf-8")
+        manifest.setdefault("stages", {})[name] = {"status": "SUCCEEDED"}
+
+    monkeypatch.setattr(orchestrator, "run_stage", fake_run_stage)
+    result = orchestrator.run(config_path, run_id="await-review-test")
+
+    assert calls == ["codal", "tsetmc:foolad"]
+    assert result["change_plan"]["reviewed_codal_packet_to_v7_status"]["foolad"] == "AWAITING_HUMAN_REVIEW"
+    assert result["symbol_states"]["foolad"]["state"] == "BLOCKED_REVIEWED_CODAL_PACKET_PENDING"
