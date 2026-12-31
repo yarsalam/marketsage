@@ -14,6 +14,10 @@ def _write_index(tmp_path: Path, records):
     return index
 
 
+def _identity():
+    return {"letter_id": "463:123", "symbol": "فولاد", "ins_code": "463"}
+
+
 def test_codal_evidence_index_verifies_downloaded_file_hash(tmp_path):
     root = tmp_path / "evidence"
     root.mkdir()
@@ -21,8 +25,7 @@ def test_codal_evidence_index_verifies_downloaded_file_hash(tmp_path):
     document.write_bytes(b"codal evidence")
     digest = hashlib.sha256(document.read_bytes()).hexdigest()
     index = _write_index(tmp_path, [{
-        "status": "DOWNLOADED", "path": str(document), "sha256": digest,
-        "letter_id": "463:123", "symbol": "فولاد", "ins_code": "463",
+        **_identity(), "status": "DOWNLOADED", "path": str(document), "sha256": digest,
         "url": "https://codal.ir/document/123",
     }])
     result = verify_index(index, root)
@@ -38,8 +41,7 @@ def test_codal_evidence_index_reports_hash_mismatch(tmp_path):
     document = root / "letter.pdf"
     document.write_bytes(b"changed content")
     index = _write_index(tmp_path, [{
-        "status": "DOWNLOADED", "path": str(document), "sha256": "0" * 64,
-        "letter_id": "463:123",
+        **_identity(), "status": "DOWNLOADED", "path": str(document), "sha256": "0" * 64,
     }])
     result = verify_index(index, root)
     assert result["verified_file_count"] == 0
@@ -52,13 +54,45 @@ def test_codal_evidence_index_rejects_path_escape(tmp_path):
     outside = tmp_path / "outside.pdf"
     outside.write_bytes(b"not in evidence root")
     index = _write_index(tmp_path, [{
-        "status": "DOWNLOADED", "path": str(outside),
+        **_identity(), "status": "DOWNLOADED", "path": str(outside),
         "sha256": hashlib.sha256(outside.read_bytes()).hexdigest(),
-        "letter_id": "463:123",
     }])
     result = verify_index(index, root)
     assert result["verified_file_count"] == 0
     assert result["gaps"][0]["reason"] == "PATH_OUTSIDE_EVIDENCE_ROOT"
+
+
+def test_codal_evidence_index_requires_instrument_identity_metadata(tmp_path):
+    root = tmp_path / "evidence"
+    root.mkdir()
+    document = root / "letter.pdf"
+    document.write_bytes(b"codal evidence")
+    index = _write_index(tmp_path, [{
+        "status": "DOWNLOADED", "path": str(document),
+        "sha256": hashlib.sha256(document.read_bytes()).hexdigest(),
+        "letter_id": "463:123", "symbol": "فولاد",
+    }])
+    result = verify_index(index, root)
+    assert result["verified_file_count"] == 0
+    assert result["gap_count"] == 1
+    assert result["gaps"][0]["reason"] == "MISSING_IDENTITY_METADATA"
+    assert result["gaps"][0]["missing_fields"] == ["ins_code"]
+
+
+def test_codal_evidence_index_rejects_duplicate_evidence_records(tmp_path):
+    root = tmp_path / "evidence"
+    root.mkdir()
+    document = root / "letter.pdf"
+    document.write_bytes(b"codal evidence")
+    record = {
+        **_identity(), "status": "DOWNLOADED", "path": str(document),
+        "sha256": hashlib.sha256(document.read_bytes()).hexdigest(),
+    }
+    index = _write_index(tmp_path, [record, record.copy()])
+    result = verify_index(index, root)
+    assert result["verified_file_count"] == 1
+    assert result["gap_count"] == 1
+    assert result["gaps"][0]["reason"] == "DUPLICATE_EVIDENCE_RECORD"
 
 
 def test_codal_evidence_index_preserves_not_downloaded_gap(tmp_path):
