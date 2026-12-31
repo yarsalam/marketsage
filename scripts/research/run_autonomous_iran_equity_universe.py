@@ -12,6 +12,7 @@ import argparse
 import csv
 import hashlib
 import json
+import math
 import re
 import subprocess
 import sys
@@ -101,11 +102,15 @@ def run_universe(
     run_id: str | None = None,
     command_runner: Callable[..., Any] = subprocess.run,
 ) -> dict[str, Any]:
+    if expected_count < 1:
+        raise UniverseRunError("expected symbol count must be positive")
     if codal_max_search_requests < 1:
         raise UniverseRunError("CODAL request budget must be positive")
-    if timeout < 1 or codal_delay < 0 or download_delay < 0:
-        raise UniverseRunError("timeout must be positive and delays must be non-negative")
+    if (timeout < 1 or not math.isfinite(codal_delay) or not math.isfinite(download_delay)
+            or codal_delay < 0 or download_delay < 0):
+        raise UniverseRunError("timeout must be positive and delays must be finite and non-negative")
 
+    started_at_utc = datetime.now(timezone.utc).isoformat()
     symbols, catalog_hash = load_catalog(catalog_path, expected_count)
     run_id = run_id or utc_run_id()
     if not _SLUG.fullmatch(run_id):
@@ -187,7 +192,7 @@ def run_universe(
     summary = {
         "schema": "marketsage.autonomous.adjustment_universe_run.v1",
         "run_id": run_id,
-        "started_at_utc": datetime.now(timezone.utc).isoformat(),
+        "started_at_utc": started_at_utc,
         "catalog_path": str(catalog_path.resolve()),
         "catalog_sha256": catalog_hash,
         "selected_symbol_count": len(symbols),
