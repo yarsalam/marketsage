@@ -114,17 +114,47 @@ def _parse_a0_line(record: str, line_no: int) -> dict[str, Any] | None:
 
 
 def load_a0(path: Path) -> dict[str, dict[str, Any]]:
+    """Load both legacy semicolon A0 and the downloader's headered CSV output.
+
+    Canonical downloader order is date, high, low, open, last, volume, close.
+    Header mapping is used when present; headerless records retain the legacy
+    positional contract. Both newline- and semicolon-separated records work.
+    """
     text = path.read_text(encoding="utf-8-sig")
     if not text.strip():
         raise InputError(f"A0 source is empty: {path}")
+
+    records = [
+        [value.strip() for value in record]
+        for record in csv.reader(StringIO(text.replace(";", "\n")))
+        if record and any(value.strip() for value in record)
+    ]
+    if not records:
+        raise InputError(f"No A0 records found: {path}")
+
+    required = ("date", "high", "low", "open", "last", "volume", "close")
+    header = {name.strip().lower(): index for index, name in enumerate(records[0])}
+    headered = all(name in header for name in required)
+    data_records = records[1:] if headered else records
+    first_data_line = 2 if headered else 1
+
     rows: dict[str, dict[str, Any]] = {}
-    for line_no, record in enumerate(text.split(";"), start=1):
-        parsed = _parse_a0_line(record, line_no)
+    for line_no, record in enumerate(data_records, start=first_data_line):
+        if headered:
+            if any(header[name] >= len(record) for name in required):
+                raise InputError(f"A0 record {line_no}: row is shorter than its header")
+            values = [record[header[name]] for name in required]
+        else:
+            values = record
+        if len(values) != 7:
+            raise InputError(f"A0 record {line_no}: expected 7 fields, got {len(values)}")
+        parsed = _parse_a0_line(",".join(values), line_no)
         if parsed is None:
             continue
         if parsed["date"] in rows:
             raise InputError(f"Duplicate A0 date: {parsed['date']}")
         rows[parsed["date"]] = parsed
+
     if not rows:
         raise InputError(f"No A0 records found: {path}")
     return dict(sorted(rows.items()))

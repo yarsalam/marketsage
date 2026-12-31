@@ -1,0 +1,257 @@
+{
+  "schema_version": 1,
+  "bundle_id": "FOOLAD-V7-REVIEW-2023-03-SC",
+  "status": "REVIEW_PACKAGE_READY_APPROVAL_PENDING",
+  "assembled_at": "2026-12-28T21:36:00+03:30",
+  "instrument": {
+    "symbol": "فولاد",
+    "ins_code": "46348559193224090",
+    "exchange": "TSE",
+    "currency": "IRR",
+    "issuer": "شرکت فولاد مبارکه اصفهان",
+    "isin": "IRO1FOLD0009"
+  },
+  "review_boundary": {
+    "purpose": "V7 human-review package for the 2023-03 capital increase and TSETMC share-change observation.",
+    "no_approval_inferred": true,
+    "event_ledger_status_preserved": "EXISTENCE_CONFIRMED",
+    "reviewer": "UNASSIGNED",
+    "reviewer_decision": "PENDING",
+    "source_bytes_committed_to_repository": false,
+    "production_approved": false,
+    "accepted_series_promoted": false,
+    "total_return_computed": false,
+    "retrieval_timestamp_note": "EvidenceReference.retrieved_at uses date-only midnight normalization where the original capture time was not preserved. This is explicitly not represented as an exact retrieval time."
+  },
+  "evidence": [
+    {
+      "evidence_id": "CODAL-1003037-RAW-REPORT",
+      "source_kind": "CODAL",
+      "locator": "owner-retained-codal-archive://tracing/1003037/raw-report-response",
+      "sha256": "2736c7b3e9c635a8bc171959a6fac246552d412f44628979c50e8ac18aa2c2b3",
+      "retrieved_at": "2026-12-28T00:00:00+03:30",
+      "publisher": "CODAL",
+      "retrieval_time_precision": "DATE_ONLY_NORMALIZED"
+    },
+    {
+      "evidence_id": "CODAL-1003037-MEETING-MINUTES-SCAN",
+      "source_kind": "CODAL",
+      "locator": "owner-retained-codal-archive://tracing/1003037/scanned-meeting-minutes.pdf",
+      "sha256": "343341a1a3ad9ad3633b383f3cadc13cfda018ec1087a4aa5a0fdec07fa74c13",
+      "retrieved_at": "2026-12-28T00:00:00+03:30",
+      "publisher": "CODAL",
+      "retrieval_time_precision": "DATE_ONLY_NORMALIZED"
+    },
+    {
+      "evidence_id": "CODAL-1003037-DERIVED-PDF",
+      "source_kind": "CODAL",
+      "locator": "owner-retained-codal-archive://tracing/1003037/derived-report.pdf",
+      "sha256": "b97e3821fa007da9589a7ce1915fde8e62d7a9017e4efeff35933efcb7bf021c",
+      "retrieved_at": "2026-12-28T00:00:00+03:30",
+      "publisher": "CODAL",
+      "retrieval_time_precision": "DATE_ONLY_NORMALIZED"
+    },
+    {
+      "evidence_id": "CODAL-1004878-DECISION-HTML",
+      "source_kind": "CODAL",
+      "locator": "owner-retained-codal-archive://tracing/1004878/Decision.html",
+      "sha256": "a916ff05e41d77b1bec771abb5644be325a04d78b455afe92b1fef527311babb",
+      "retrieved_at": "2026-12-28T00:00:00+03:30",
+      "publisher": "CODAL",
+      "retrieval_time_precision": "DATE_ONLY_NORMALIZED"
+    },
+    {
+      "evidence_id": "CODAL-1004878-REGISTRY-CERTIFICATE-SCAN",
+      "source_kind": "CODAL",
+      "locator": "owner-retained-codal-archive://tracing/1004878/scanned-registry-certificate",
+      "sha256": "d994abb7b6c8f90f3e374c59d2027bc2b0fb13eb1c54ec9a0606af5abb9bd7e6",
+      "retrieved_at": "2026-12-28T00:00:00+03:30",
+      "publisher": "Companies Registration Authority / CODAL attachment",
+      "retrieval_time_precision": "DATE_ONLY_NORMALIZED"
+    },
+    {
+      "evidence_id": "CODAL-1004878-DERIVED-PDF",
+      "source_kind": "CODAL",
+      "locator": "owner-retained-codal-archive://tracing/1004878/derived-report.pdf",
+      "sha256": "b7793f492a765ca6ce2432d6f458517862406d864e382e9d5c5fdd965214ea66",
+      "retrieved_at": "2026-12-28T00:00:00+03:30",
+      "publisher": "CODAL",
+      "retrieval_time_precision": "DATE_ONLY_NORMALIZED"
+    },
+    {
+      "evidence_id": "TSETMC-SC-SNAPSHOT",
+      "source_kind": "SC",
+      "locator": "data/market-research/iran-equities/adjustment-evidence/foolad/raw/tsetmc/foolad_share_change_raw.json",
+      "sha256": "1b389841c646f4c7f03dc9a953280b476453dd0918d273f0c13d13fa716de063",
+      "retrieved_at": "2026-11-18T00:00:00+00:00",
+      "publisher": "TSETMC",
+      "retrieval_time_precision": "DATE_ONLY_NORMALIZED"
+    },
+    {
+      "evidence_id": "TSETMC-INSTRUMENT-IDENTITY",
+      "source_kind": "MANUAL",
+      "locator": "data/market-research/iran-equities/adjustment-evidence/foolad/raw/tsetmc/foolad_instrument_search.json",
+      "sha256": "39c5b42166570c75cd7a19439f571c8a513a46ce21d0fe592a8d2136f4193db2",
+      "retrieved_at": "2026-11-14T20:22:50+00:00",
+      "publisher": "TSETMC identity snapshot"
+    }
+  ],
+  "observations": [
+    {
+      "observation_id": "TSETMC-SC-FOOLAD-2023-03-19",
+      "source_kind": "SC",
+      "provider_date": "2023-03-19",
+      "payload_sha256": "1b389841c646f4c7f03dc9a953280b476453dd0918d273f0c13d13fa716de063",
+      "source_locator": "data/market-research/iran-equities/adjustment-evidence/foolad/raw/tsetmc/foolad_share_change_raw.json",
+      "native_key": "insCode=46348559193224090;dEven=20230319",
+      "native_id_usable": true
+    }
+  ],
+  "events": [
+    {
+      "event_id": "EV-FOOLAD-2023-03",
+      "event_type": "CAPITAL_INCREASE",
+      "source_observation_ids": [
+        "TSETMC-SC-FOOLAD-2023-03-19"
+      ],
+      "typed_dates": [
+        {
+          "value": "2023-03-19",
+          "kind": "FIRST_AFFECTED_SESSION",
+          "evidence_ids": [
+            "TSETMC-SC-SNAPSHOT"
+          ],
+          "notes": "Candidate mapping from TSETMC provider dEven 1401/12/28. This is not yet a human-verified first-affected-session determination; meeting date 2023-03-15 and legal registration date 2023-03-16 remain separate."
+        }
+      ]
+    }
+  ],
+  "decisions": [
+    {
+      "decision_id": "V7-FOOLAD-2023-03-CLASSIFICATION-PENDING",
+      "subject_id": "EV-FOOLAD-2023-03",
+      "dimension": "EVENT_CLASSIFICATION",
+      "outcome": "INSUFFICIENT_EVIDENCE",
+      "actor": "UNASSIGNED_PENDING_HUMAN_REVIEW",
+      "rationale": "Candidate classification is a retained-earnings capital increase. CODAL decision and registration evidence support event existence, but the reviewer has not signed off the complete source-linked event package.",
+      "evidence_ids": [
+        "CODAL-1003037-RAW-REPORT",
+        "CODAL-1003037-MEETING-MINUTES-SCAN",
+        "CODAL-1004878-DECISION-HTML",
+        "CODAL-1004878-REGISTRY-CERTIFICATE-SCAN"
+      ],
+      "payload": {
+        "event_type": "CAPITAL_INCREASE",
+        "candidate_funding_source": "RETAINED_EARNINGS",
+        "review_status": "PENDING"
+      }
+    },
+    {
+      "decision_id": "V7-FOOLAD-2023-03-SOURCE-LINK-PENDING",
+      "subject_id": "EV-FOOLAD-2023-03",
+      "dimension": "SOURCE_LINK",
+      "outcome": "INSUFFICIENT_EVIDENCE",
+      "actor": "UNASSIGNED_PENDING_HUMAN_REVIEW",
+      "rationale": "CODAL and TSETMC share counts reconcile exactly, but the explicit reviewer decision linking this SC row to the issuer action has not been recorded.",
+      "evidence_ids": [
+        "CODAL-1004878-DECISION-HTML",
+        "CODAL-1004878-REGISTRY-CERTIFICATE-SCAN",
+        "TSETMC-SC-SNAPSHOT",
+        "TSETMC-INSTRUMENT-IDENTITY"
+      ],
+      "payload": {
+        "event_id": "EV-FOOLAD-2023-03",
+        "observation_id": "TSETMC-SC-FOOLAD-2023-03-19",
+        "candidate_relationship": "SAME_EVENT",
+        "review_status": "PENDING"
+      }
+    },
+    {
+      "decision_id": "V7-FOOLAD-2023-03-LEGAL-DATE-PENDING",
+      "subject_id": "EV-FOOLAD-2023-03",
+      "dimension": "LEGAL_DATE_MAPPING",
+      "outcome": "INSUFFICIENT_EVIDENCE",
+      "actor": "UNASSIGNED_PENDING_HUMAN_REVIEW",
+      "rationale": "Three distinct milestones are preserved: EGM 2023-03-15, legal registration 2023-03-16, and TSETMC dEven 2023-03-19. The dEven-to-first-affected-session mapping requires explicit reviewer confirmation.",
+      "evidence_ids": [
+        "CODAL-1003037-RAW-REPORT",
+        "CODAL-1004878-DECISION-HTML",
+        "CODAL-1004878-REGISTRY-CERTIFICATE-SCAN",
+        "TSETMC-SC-SNAPSHOT"
+      ],
+      "payload": {
+        "date_kind": "FIRST_AFFECTED_SESSION",
+        "effective_date": "2023-03-19",
+        "review_status": "PENDING"
+      }
+    },
+    {
+      "decision_id": "V7-FOOLAD-2023-03-EVIDENCE-QUALITY-PENDING",
+      "subject_id": "EV-FOOLAD-2023-03",
+      "dimension": "EVIDENCE_QUALITY",
+      "outcome": "INSUFFICIENT_EVIDENCE",
+      "actor": "UNASSIGNED_PENDING_HUMAN_REVIEW",
+      "rationale": "The registry certificate has been visually inspected, but numeric claims in the OCR-derived meeting minutes and registry certificate are explicitly marked as not independently verified against the original images. Original source bytes remain in the owner's archive and are not in this repository.",
+      "evidence_ids": [
+        "CODAL-1003037-MEETING-MINUTES-SCAN",
+        "CODAL-1004878-REGISTRY-CERTIFICATE-SCAN",
+        "CODAL-1004878-DECISION-HTML"
+      ],
+      "payload": {
+        "quality_status": "PENDING_VISUAL_NUMERIC_REVIEW",
+        "quarantined": true,
+        "review_status": "PENDING"
+      }
+    },
+    {
+      "decision_id": "V7-FOOLAD-2023-03-VOLUME-FACTOR-PENDING",
+      "subject_id": "EV-FOOLAD-2023-03",
+      "dimension": "VOLUME_FACTOR",
+      "outcome": "INSUFFICIENT_EVIDENCE",
+      "actor": "UNASSIGNED_PENDING_HUMAN_REVIEW",
+      "rationale": "Candidate share-normalization factor is new_shares/old_shares = 800,000,000,000/530,000,000,000. Its direction and application convention must be explicitly reviewed against the engine's volume-normalization policy before approval.",
+      "evidence_ids": [
+        "CODAL-1004878-DECISION-HTML",
+        "CODAL-1004878-REGISTRY-CERTIFICATE-SCAN",
+        "TSETMC-SC-SNAPSHOT"
+      ],
+      "payload": {
+        "factor": "1.509433962264150943396226415",
+        "candidate_only": true,
+        "basis": "new_shares / old_shares",
+        "old_shares": "530000000000",
+        "new_shares": "800000000000",
+        "review_status": "PENDING"
+      }
+    }
+  ],
+  "reconciliation": {
+    "meeting_date": "2023-03-15",
+    "legal_registration_date": "2023-03-16",
+    "tsetmc_d_even": "2023-03-19",
+    "old_shares": "530000000000",
+    "new_shares": "800000000000",
+    "delta_shares": "270000000000",
+    "candidate_volume_factor": "1.509433962264150943396226415",
+    "exact_share_count_match": true,
+    "exact_share_delta_match": true,
+    "codal_stated_increase_percent": 51,
+    "tsetmc_calculated_increase_percent": 50.943396226415096,
+    "candidate_link_status": "STRONG_CORROBORATION_REQUIRES_EXPLICIT_REVIEW"
+  },
+  "outstanding_review_items": [
+    "Visually verify every numeric/date field transcribed from the 1003037 scanned minutes against the original image.",
+    "Reconfirm the 1004878 registry certificate's capital and share-count fields against the original image; OCR confidence is not correctness probability.",
+    "Confirm that TSETMC dEven 2023-03-19 is the correct first-affected trading session, without conflating it with the meeting or legal-registration date.",
+    "Approve the relationship between the CODAL registration and the TSETMC SC observation.",
+    "Confirm the volume normalization factor direction and policy semantics.",
+    "Record a named human reviewer and explicit MANUALLY_VERIFIED decisions with evidence IDs before the V7 gate can emit an approved factor."
+  ],
+  "integrity": {
+    "source_bytes_committed_to_repository": false,
+    "hashes_are_sha256": true,
+    "raw_report_responses_preserved_separately_from_derived_pdfs": true,
+    "ocr_is_not_certified": true,
+    "numeric_claims_independently_verified_against_image": false
+  }
+}

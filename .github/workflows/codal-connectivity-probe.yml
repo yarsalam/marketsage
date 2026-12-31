@@ -1,0 +1,61 @@
+name: CODAL connectivity diagnostics
+# Probe runner reachability before attempting bulk acquisition.
+
+on:
+  push:
+    branches:
+      - "research/foolad-adjustment-e2e"
+    paths:
+      - ".github/workflows/codal-connectivity-probe.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  probe:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Probe DNS, TLS and CODAL endpoints
+        run: |
+          python - <<'PY'
+          import socket
+          import ssl
+          import time
+          from urllib.request import Request, urlopen
+          from urllib.error import URLError, HTTPError
+
+          targets = [
+              ("search-api", "https://search.codal.ir/api/search/v2/q?Symbol=%D9%81%D9%88%D9%84%D8%A7%D8%AF&PageNumber=1&Length=-1&search=true&TracingNo=-1&Category=7"),
+              ("www-home", "https://www.codal.ir/"),
+              ("root-home", "https://codal.ir/"),
+          ]
+          for label, url in targets:
+              host = url.split("/")[2]
+              print(f"\n=== {label}: {host} ===", flush=True)
+              try:
+                  infos = socket.getaddrinfo(host, 443, type=socket.SOCK_STREAM)
+                  print("DNS:", sorted({x[4][0] for x in infos}), flush=True)
+              except Exception as exc:
+                  print("DNS_ERROR:", repr(exc), flush=True)
+                  continue
+              req = Request(url, headers={
+                  "User-Agent": "Mozilla/5.0 MarketSage connectivity diagnostic",
+                  "Accept": "application/json,text/html,*/*",
+                  "Accept-Language": "fa,en;q=0.8",
+                  "Referer": "https://www.codal.ir/",
+                  "Connection": "close",
+              })
+              started = time.monotonic()
+              try:
+                  with urlopen(req, timeout=20) as response:
+                      sample = response.read(512)
+                      print("HTTP:", response.status, "elapsed_s:", round(time.monotonic()-started, 2),
+                            "content_type:", response.headers.get("Content-Type"),
+                            "sample_bytes:", len(sample), flush=True)
+              except HTTPError as exc:
+                  print("HTTP_ERROR:", exc.code, "elapsed_s:", round(time.monotonic()-started, 2), flush=True)
+              except (URLError, TimeoutError, OSError, ssl.SSLError) as exc:
+                  print("CONNECT_ERROR:", repr(exc), "elapsed_s:", round(time.monotonic()-started, 2), flush=True)
+          PY

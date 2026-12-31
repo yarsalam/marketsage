@@ -1,0 +1,162 @@
+{
+  "schema_version": "1.0.0",
+  "record_id": "FOOLAD-CODAL-SC-2023-03",
+  "instrument": {
+    "ticker": "فولاد",
+    "issuer": "شرکت فولاد مبارکه اصفهان",
+    "primary_ins_code": "46348559193224090",
+    "isin": "IRO1FOLD0009"
+  },
+  "linked_market_event": {
+    "event_ledger_id": "EV-FOOLAD-2023-03",
+    "provider": "TSETMC",
+    "feed": "GetInstrumentShareChange",
+    "d_even_gregorian": "2023-03-19",
+    "d_even_jalali": "1401/12/28",
+    "old_shares": 530000000000,
+    "new_shares": 800000000000,
+    "delta_shares": 270000000000,
+    "new_to_old_ratio": 1.5094339622641508,
+    "increase_percent": 50.943396226415096
+  },
+  "issuer_action": {
+    "action_type": "capital_increase",
+    "funding_source": "retained_earnings",
+    "prior_registered_capital_million_irr": 530000000,
+    "new_registered_capital_million_irr": 800000000,
+    "increase_million_irr": 270000000,
+    "nominal_value_irr_per_share": 1000,
+    "shares_before": 530000000000,
+    "shares_after": 800000000000,
+    "shares_delta": 270000000000,
+    "stated_increase_percent": 51
+  },
+  "chronology": [
+    {
+      "milestone": "extraordinary_general_meeting",
+      "jalali_date": "1401/12/24",
+      "gregorian_date": "2023-03-15",
+      "evidence": "CODAL tracing 1003037 meeting decision"
+    },
+    {
+      "milestone": "legal_registration",
+      "jalali_date": "1401/12/25",
+      "gregorian_date": "2023-03-16",
+      "evidence": "CODAL tracing 1004878 Decision.html; scanned registry certificate attachment"
+    },
+    {
+      "milestone": "tsetmc_share_change_d_even",
+      "jalali_date": "1401/12/28",
+      "gregorian_date": "2023-03-19",
+      "evidence": "retained live TSETMC share_change_raw.json replay"
+    }
+  ],
+  "codal_sources": [
+    {
+      "tracing_no": "1003037",
+      "title": "تصمیمات مجمع عمومی فوق العاده دوره ۱۲ ماهه منتهی به ۱۴۰۱/۱۲/۲۹",
+      "publication_date": "2023-03-15",
+      "claims_supported": [
+        "meeting date 1401/12/24",
+        "prior registered capital 530,000,000 million IRR",
+        "approved increase 270,000,000 million IRR",
+        "entire funding source retained earnings",
+        "stated increase 51 percent"
+      ],
+      "derived_report_pdf_sha256": "b97e3821fa007da9589a7ce1915fde8e62d7a9017e4efeff35933efcb7bf021c",
+      "raw_report_response_sha256": "2736c7b3e9c635a8bc171959a6fac246552d412f44628979c50e8ac18aa2c2b3",
+      "scanned_meeting_minutes_sha256": "343341a1a3ad9ad3633b383f3cadc13cfda018ec1087a4aa5a0fdec07fa74c13",
+      "extraction_status": "Decision.html structured content reviewed; report PDF native text; scanned meeting-minutes PDF OCR-transcribed page-by-page with Tesseract fas; machine transcript remains subject to visual review",
+      "ocr": {
+        "engine": "Tesseract",
+        "language": "fas",
+        "page_segmentation_mode": 11,
+        "source_sha256": "343341a1a3ad9ad3633b383f3cadc13cfda018ec1087a4aa5a0fdec07fa74c13",
+        "pages": [
+          {
+            "page": 1,
+            "mean_word_confidence": 80.48,
+            "recognized_words": 420,
+            "status": "MACHINE_TRANSCRIPT_REQUIRES_VISUAL_REVIEW"
+          },
+          {
+            "page": 2,
+            "mean_word_confidence": 75.8,
+            "recognized_words": 162,
+            "status": "MACHINE_TRANSCRIPT_REQUIRES_VISUAL_REVIEW"
+          }
+        ],
+        "numeric_claims_independently_verified_against_image": false
+      }
+    },
+    {
+      "tracing_no": "1004878",
+      "title": "آگهی ثبت افزایش سرمایه",
+      "publication_datetime": "2023-03-16T10:08:15",
+      "claims_supported": [
+        "legal registration date 1401/12/25",
+        "registered capital increased from 530,000,000 to 800,000,000 million IRR",
+        "increase amount 270,000,000 million IRR",
+        "funding source retained earnings"
+      ],
+      "decision_html_sha256": "a916ff05e41d77b1bec771abb5644be325a04d78b455afe92b1fef527311babb",
+      "scanned_registry_certificate_sha256": "d994abb7b6c8f90f3e374c59d2027bc2b0fb13eb1c54ec9a0606af5abb9bd7e6",
+      "raw_report_response_sha256": "db1f79c1f7c0ae2582102da6714b529ed94b2728d262ebcab07c7a1fb4be254a",
+      "derived_report_pdf_sha256": "b7793f492a765ca6ce2432d6f458517862406d864e382e9d5c5fdd965214ea66",
+      "registry_certificate_visual_review": {
+        "registration_number": "7841",
+        "company_identity_visible": true,
+        "capital_change_visible": "530,000,000,000,000 IRR to 800,000,000,000,000 IRR",
+        "ordinary_registered_shares_visible": 800000000000,
+        "nominal_value_irr_per_share_visible": 1000,
+        "review_method": "manual_visual_inspection",
+        "automated_ocr_performed": true
+      },
+      "extraction_status": "Decision.html reviewed; one-page scanned registry certificate OCR-transcribed with Tesseract fas and visually inspected; OCR is not a certified transcript",
+      "ocr": {
+        "engine": "Tesseract",
+        "language": "fas",
+        "page_segmentation_mode": 11,
+        "source_sha256": "d994abb7b6c8f90f3e374c59d2027bc2b0fb13eb1c54ec9a0606af5abb9bd7e6",
+        "pages": [
+          {
+            "page": 1,
+            "mean_word_confidence": 76.33,
+            "recognized_words": 213,
+            "status": "MACHINE_TRANSCRIPT_REQUIRES_VISUAL_REVIEW"
+          }
+        ],
+        "numeric_claims_independently_verified_against_image": false
+      }
+    }
+  ],
+  "reconciliation": {
+    "share_count_exact_match": true,
+    "share_delta_exact_match": true,
+    "ratio_matches_stated_percent_after_rounding": true,
+    "chronology_is_distinct_and_preserved": true,
+    "candidate_link_status": "STRONG_CORROBORATION_REQUIRES_EXPLICIT_REVIEW",
+    "rationale": [
+      "CODAL registered share count equals TSETMC new_shares exactly",
+      "CODAL prior registered share count equals TSETMC old_shares exactly",
+      "CODAL increase amount equals TSETMC share delta exactly",
+      "TSETMC ratio rounds to CODAL-stated 51 percent",
+      "meeting, legal-registration and TSETMC dEven dates differ and are not conflated"
+    ]
+  },
+  "review_state": {
+    "event_ledger_changed": false,
+    "event_promoted": false,
+    "v4_share_factor_policy_changed": false,
+    "production_approved": false,
+    "total_return_validated": false,
+    "reviewer_decision": "PENDING",
+    "next_required_action": "Human visual verification of OCR-derived numeric fields and explicit review of the source-linked reconciliation before any Event Ledger status change"
+  },
+  "storage_and_integrity": {
+    "source_bytes_committed_to_public_repository": false,
+    "source_bytes_location": "Owner-retained local CODAL acquisition archive; raw files remain outside this public repository",
+    "raw_report_responses_preserved_separately_from_derived_pdfs": true,
+    "hashes_are_sha256": true
+  }
+}

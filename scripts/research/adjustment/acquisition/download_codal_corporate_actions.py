@@ -371,6 +371,39 @@ def query_parameters(symbol: str, query: dict[str, str], page: int) -> dict[str,
     return params
 
 
+def select_query_plan(args: argparse.Namespace) -> list[dict[str, str]]:
+    """Select a deterministic subset of the corporate-action query plan."""
+    requested_raw = str(getattr(args, "query_ids", "") or "").strip()
+    if args.scope == "all":
+        if requested_raw:
+            raise ValueError("--query-ids cannot be combined with --scope all")
+        return [{"id": "all-categories", "Category": "-1"}]
+    if not requested_raw:
+        return QUERY_PLAN
+    requested = {part.strip() for part in requested_raw.split(",") if part.strip()}
+    if not requested:
+        raise ValueError("--query-ids must contain at least one known query id")
+    known = {item["id"] for item in QUERY_PLAN}
+    unknown = sorted(requested - known)
+    if unknown:
+        raise ValueError(f"Unknown --query-ids: {', '.join(unknown)}")
+    # Keep the canonical plan order regardless of CLI argument order.
+    return [item for item in QUERY_PLAN if item["id"] in requested]
+
+
+def letter_matches_query_filter(letter: dict[str, Any], query_ids: set[str] | None) -> bool:
+    """When a query subset is explicit, download only letters discovered by it."""
+    if query_ids is None:
+        return True
+    hits = set((letter.get("_marketSage") or {}).get("query_hits") or [])
+    return bool(hits & query_ids)
+
+
+def download_limit_reached(download_limit: int, newly_attempted_letters: int) -> bool:
+    """A download limit counts letters newly attempted, not verified resume reuses."""
+    return download_limit > 0 and newly_attempted_letters >= download_limit
+
+
 def letter_key(letter: dict[str, Any]) -> str:
     tracing = str(letter.get("TracingNo") or letter.get("tracingNo") or "").strip()
     if tracing:
@@ -977,7 +1010,14 @@ def collect_symbol(symbol_info: dict[str, str], args: argparse.Namespace) -> dic
     stopped_reason = ""
     last_search_time = 0.0
 
-    for query in ( [{"id": "all-categories", "Category": "-1"}] if args.scope == "all" else QUERY_PLAN ):
+    query_plan = select_query_plan(args)
+    explicit_query_ids = (
+        {item["id"] for item in query_plan}
+        if str(getattr(args, "query_ids", "") or "").strip()
+        else None
+    )
+
+    for query in query_plan:
         query_id = query["id"]
         qstate = state.setdefault("query_progress", {}).setdefault(query_id, {"next_page": 1, "completed": False})
         if qstate.get("completed"):
@@ -1074,9 +1114,12 @@ def collect_symbol(symbol_info: dict[str, str], args: argparse.Namespace) -> dic
     # Download discovered primary reports and linked attachments, including
     # those discovered before a request-budget pause.
     download_count = 0  # letters with at least one saved download/candidate
-    letters_processed_count = 0  # enforces --download-limit per letter
+    letters_processed_count = 0  # all eligible letters visited, including verified resume reuses
+    letters_with_new_attempts_count = 0  # enforces --download-limit without starving later pages
     file_records: list[dict[str, Any]] = []
     for key, letter in sorted(discovered.items(), key=lambda item: str(item[0])):
+        if not letter_matches_query_filter(letter, explicit_query_ids):
+            continue
         tracing = str(letter.get("TracingNo") or key)
         title = safe_component(str(letter.get("Title") or "untitled"), fallback="untitled", limit=90)
         letter_dir = letters_root / safe_component(tracing, limit=60) / title
@@ -1097,7 +1140,7 @@ def collect_symbol(symbol_info: dict[str, str], args: argparse.Namespace) -> dic
 
         if args.dry_run:
             continue
-        if args.download_limit and letters_processed_count >= args.download_limit:
+        if download_limit_reached(args.download_limit, letters_with_new_attempts_count):
             break
         try:
             letter_manifest_path = letter_dir / "download_manifest.json"
@@ -1120,9 +1163,10 @@ def collect_symbol(symbol_info: dict[str, str], args: argparse.Namespace) -> dic
                 existing_records=existing_records,
             )
             letters_processed_count += 1
-
             new_attempts = [record for record in downloads if not record.get("_resume_reused")]
             reused_count = len(downloads) - len(new_attempts)
+            if new_attempts:
+                letters_with_new_attempts_count += 1
             if any(record.get("path") and record.get("status") in {"DOWNLOADED", "DOWNLOADED_CANDIDATE"}
                    for record in new_attempts):
                 download_count += 1
@@ -1174,7 +1218,8 @@ def collect_symbol(symbol_info: dict[str, str], args: argparse.Namespace) -> dic
         "company_name": symbol_info.get("company_name", ""),
         "ins_code_reference_only": symbol_info.get("ins_code", ""),
         "scope": args.scope,
-        "query_plan": QUERY_PLAN if args.scope == "corporate-actions" else [{"id": "all-categories", "Category": "-1"}],
+        "query_plan": query_plan,
+        "query_ids_filter": sorted(explicit_query_ids) if explicit_query_ids is not None else None,
         "status": status,
         "stopped_reason": stopped_reason,
         "search_requests_this_invocation": request_count,
@@ -1182,6 +1227,7 @@ def collect_symbol(symbol_info: dict[str, str], args: argparse.Namespace) -> dic
         "discovered_unique_letters": len(discovered),
         "letters_downloaded_this_invocation": download_count,
         "letters_processed_this_invocation": letters_processed_count,
+        "letters_with_new_download_attempts_this_invocation": letters_with_new_attempts_count,
         "file_records_this_invocation": len(file_records),
         "query_progress": state.get("query_progress", {}),
         "output_directory": str(run_dir),
@@ -1211,6 +1257,8 @@ def build_parser() -> argparse.ArgumentParser:
     g.add_argument("--all-listed", action="store_true", help="Discover preliminary listed universe from Codal v1/companies (includes funds/inactive entities; cross-check required)")
     p.add_argument("--scope", choices=("corporate-actions", "all"), default="corporate-actions",
                    help="corporate-actions: categories 2,6,7 + dividend schedules; all: every Codal letter")
+    p.add_argument("--query-ids", default="",
+                   help="Optional comma-separated subset of corporate-action query ids; when set, only matching discovered letters are downloaded")
     p.add_argument("--output-root", default=str(DEFAULT_OUTPUT))
     p.add_argument("--run-id", default="codal-corporate-actions-v1", help="Reuse same run-id to resume; use a new id for a fresh immutable run")
     p.add_argument("--delay", type=float, default=3.0, help="Minimum seconds between search API requests")

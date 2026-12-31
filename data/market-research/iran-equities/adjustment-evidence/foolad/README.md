@@ -25,3 +25,9 @@ No factor or adjusted interval is accepted. Reconcile raw hashes, exact row iden
 ## Event-feed identity verification — 2026-11-15
 
 The exact ticker record has primary InsCode 46348559193224090. All 23 raw JSON price-adjust rows and all 12 share-change rows contain this exact decimal token. This verifies feed-level identity only; issuer terms, first affected sessions and adjustment factors still require independent evidence. Keep InsCode values as strings or BigInt in JavaScript clients.
+
+## CODAL capital-increase reconciliation — 2023-03
+
+The focused CODAL category-7 acquisition found registration notice 1004878 for the 2023-03 capital increase. The structured reconciliation is maintained at `codal/FOOLAD-CODAL-SC-2023-03.json`; source custody and OCR limitations are described in `codal/README.md`.
+
+The record links the notice to the existing TSETMC observation and ledger candidate `EV-FOOLAD-2023-03` because prior/new share counts and the increase amount match exactly. It preserves three separate dates: EGM 2023-03-15, legal registration 2023-03-16, and TSETMC `dEven` 2023-03-19. The review decision remains pending; no ledger promotion or factor acceptance is implied.
