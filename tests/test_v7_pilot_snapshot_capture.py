@@ -638,7 +638,7 @@ def test_derive_row_matches_daily_turnover_for_gregorian_and_jalali_dates(
     trade_date = (
         date(2026, 12, 28)
         if daily_date == 20261228
-        else jalali_to_gregorian(1405, 12, 7)
+        else jalali_to_gregorian(1405, 10, 7)
     )
     chart = [
         {"date": trade_date, "volume": 10, "close": 100},
