@@ -53,6 +53,54 @@ def atomic_json(path: Path, obj: object) -> None:
     tmp.replace(path)
 
 
+def validate_artifact_hashes(
+    previous_artifacts: dict, current_artifacts: dict
+) -> None:
+    """Reject changed cached sources unless an invalid cache was reacquired."""
+    for source_name, artifact in current_artifacts.items():
+        previous = previous_artifacts.get(source_name)
+        if (
+            previous
+            and previous.get("sha256") != artifact["sha256"]
+            and not artifact.get("recovered_invalid_cache")
+        ):
+            raise CaptureError(
+                f"cached raw source hash changed for {source_name}"
+            )
+
+
+def record_manifest_classification(
+    manifest: dict, slug: str, status: str, evidence: dict | None = None
+) -> None:
+    """Keep completed/inactive/blocked mutually consistent for one symbol."""
+    if status not in {"active", "inactive", "blocked"}:
+        raise ValueError(f"unsupported classification status: {status}")
+
+    evidence = dict(evidence or {})
+    completed = set(manifest.get("completed", []))
+    inactive = set(manifest.get("inactive", []))
+    blocked = manifest.setdefault("blocked", {})
+
+    if status == "blocked":
+        completed.discard(slug)
+        inactive.discard(slug)
+        blocked[slug] = evidence.get("reason", [])
+    else:
+        completed.add(slug)
+        blocked.pop(slug, None)
+        if status == "inactive":
+            inactive.add(slug)
+        else:
+            inactive.discard(slug)
+
+    manifest["completed"] = sorted(completed)
+    manifest["inactive"] = sorted(inactive)
+    manifest.setdefault("classifications", {})[slug] = {
+        "status": status,
+        **evidence,
+    }
+
+
 def jalali_to_gregorian(jy: int, jm: int, jd: int) -> date:
     jy += 1595
     days = -355668 + 365 * jy + (jy // 33) * 8 + ((jy % 33 + 3) // 4) + jd
@@ -322,6 +370,56 @@ def derive_row(candidate: dict, bodies: dict, as_of: date) -> dict:
     # all three activity fields are present and zero on every row, prices are
     # present, and INFO independently reports no last date / average volume.
     # Otherwise A0 remains a hard blocker.
+    # Identity and sector must be explicitly verified before a symbol enters the snapshot.
+    provider_isin = first_value(identity, ("cIsin", "cisin", "ISIN"))
+    provider_instrument_id = first_value(identity, ("instrumentID", "instrumentId"))
+    provider_code = first_value(info, ("insCode", "inscode", "InsCode"))
+    identity_subsector = identity.get("subSector") if isinstance(identity.get("subSector"), dict) else {}
+    info_subsector = info.get("subSector") if isinstance(info.get("subSector"), dict) else {}
+    # Candidate catalog sector_code is the four-digit TSETMC sub-sector code.
+    # Compare only cSoSecVal/subSectorCode; sector.cSecVal is the broader
+    # two-digit sector group and must never be used as a fallback.
+    provider_sector_raw = (
+        first_value(identity_subsector, ("cSoSecVal", "csosecval", "subSectorCode"))
+        or first_value(info_subsector, ("cSoSecVal", "csosecval", "subSectorCode"))
+    )
+    provider_sector = (
+        str(provider_sector_raw).strip().zfill(4)
+        if provider_sector_raw is not None and str(provider_sector_raw).strip().isdigit()
+        else None
+    )
+    catalog_sector_raw = str(candidate["sector_code"]).strip()
+    catalog_sector = (
+        catalog_sector_raw.zfill(4) if catalog_sector_raw.isdigit()
+        else catalog_sector_raw
+    )
+    # Observed TSETMC contract:
+    # - GetInstrumentInfo.insCode must match the catalog numeric ins_code.
+    # - GetInstrumentIdentity.instrumentID must match the catalog ISIN.
+    # - cIsin is retained as reported evidence, but may differ from catalog ISIN.
+    # Never compare instrumentID with the numeric catalog ins_code.
+    if provider_code and str(provider_code).strip() != candidate["ins_code"]:
+        raise CaptureError(
+            "TSETMC identity insCode mismatch: "
+            f"catalog={candidate['ins_code']!r}, provider={str(provider_code).strip()!r}"
+        )
+    if not provider_code or not provider_instrument_id:
+        raise CaptureError("TSETMC identity/info responses lack explicit instrument identity verification")
+    if str(provider_instrument_id).strip() != candidate["isin"]:
+        raise CaptureError(
+            "TSETMC instrumentID mismatch: "
+            f"catalog={candidate['isin']!r}, "
+            f"provider={str(provider_instrument_id).strip()!r}"
+        )
+
+    if not provider_sector:
+        raise CaptureError("TSETMC identity/info responses lack a verifiable sector code")
+    if provider_sector != catalog_sector:
+        raise CaptureError(
+            "TSETMC sub-sector code differs from candidate catalog: "
+            f"catalog={catalog_sector!r}, provider={provider_sector!r}, "
+            f"raw_provider={provider_sector_raw!r}"
+        )
     if not a0:
         activity_fields = ("qTotTran5J", "qTotCap", "zTotTran")
         daily_is_proven_inactive = bool(daily)
@@ -371,56 +469,6 @@ def derive_row(candidate: dict, bodies: dict, as_of: date) -> dict:
             "A0 history missing and independent inactivity evidence is insufficient"
         )
 
-    # Identity and sector must be explicitly verified before a symbol enters the snapshot.
-    provider_isin = first_value(identity, ("cIsin", "cisin", "ISIN"))
-    provider_instrument_id = first_value(identity, ("instrumentID", "instrumentId", "instrumentId"))
-    provider_code = first_value(info, ("insCode", "inscode", "InsCode"))
-    identity_subsector = identity.get("subSector") if isinstance(identity.get("subSector"), dict) else {}
-    info_subsector = info.get("subSector") if isinstance(info.get("subSector"), dict) else {}
-    # Candidate catalog sector_code is the four-digit TSETMC sub-sector code.
-    # Compare only cSoSecVal/subSectorCode; sector.cSecVal is the broader
-    # two-digit sector group and must never be used as a fallback.
-    provider_sector_raw = (
-        first_value(identity_subsector, ("cSoSecVal", "csosecval", "subSectorCode"))
-        or first_value(info_subsector, ("cSoSecVal", "csosecval", "subSectorCode"))
-    )
-    provider_sector = (
-        str(provider_sector_raw).strip().zfill(4)
-        if provider_sector_raw is not None and str(provider_sector_raw).strip().isdigit()
-        else None
-    )
-    catalog_sector_raw = str(candidate["sector_code"]).strip()
-    catalog_sector = (
-        catalog_sector_raw.zfill(4) if catalog_sector_raw.isdigit()
-        else catalog_sector_raw
-    )
-    # On the live TSETMC GetInstrumentIdentity endpoint, instrumentID is
-    # observed as an ISIN-like string (often identical to cIsin), while the
-    # endpoint's insCode may be the sentinel "0". Never compare instrumentID
-    # with the numeric catalog ins_code. Verify the numeric key only through
-    # GetInstrumentInfo.insCode and retain endpoint identity strings as evidence.
-    if provider_code and str(provider_code).strip() != candidate["ins_code"]:
-        raise CaptureError(
-            "TSETMC identity insCode mismatch: "
-            f"catalog={candidate['ins_code']!r}, provider={str(provider_code).strip()!r}"
-        )
-    if not provider_code or not (provider_instrument_id or provider_isin):
-        raise CaptureError("TSETMC identity/info responses lack explicit instrument identity verification")
-    if provider_isin and str(provider_isin).strip() != candidate["isin"] and not provider_instrument_id:
-        raise CaptureError(
-            "TSETMC identity ISIN mismatch without matching instrumentID: "
-            f"catalog={candidate['isin']!r}, provider={str(provider_isin).strip()!r}"
-        )
-    if not provider_sector:
-        raise CaptureError("TSETMC identity/info responses lack a verifiable sector code")
-    if provider_sector != catalog_sector:
-        raise CaptureError(
-            "TSETMC sub-sector code differs from candidate catalog: "
-            f"catalog={catalog_sector!r}, provider={provider_sector!r}, "
-            f"raw_provider={provider_sector_raw!r}"
-        )
-    if not a0:
-        raise CaptureError("A0 history missing; current trading activity cannot be verified")
     a1_aligned = bool(a1) and [x["date"] for x in a0] == [x["date"] for x in a1]
     last_trade = a0[-1]["date"]
     if last_trade > as_of:
@@ -543,7 +591,14 @@ def main() -> int:
                     "started_at_utc": datetime.now(timezone.utc).isoformat(),
                     "catalog_sha256": catalog_digest, "candidate_count": len(rows),
                     "completed": [], "inactive": [], "blocked": {}, "warnings": {}, "raw_sources": {},
-                    "production_approved": False}
+                    "classifications": {}, "production_approved": False}
+    manifest.setdefault("classifications", {})
+    manifest.setdefault("completed", [])
+    manifest.setdefault("inactive", [])
+    manifest.setdefault("blocked", {})
+    manifest.setdefault("warnings", {})
+    manifest.setdefault("raw_sources", {})
+
     if last_path.exists():
         stored_last_raw = last_path.read_bytes()
         if parse_last_day(stored_last_raw.decode("utf-8-sig", errors="replace")) != as_of:
@@ -558,49 +613,75 @@ def main() -> int:
     for index, candidate in enumerate(rows, 1):
         errors, warnings = [], []
         try:
-            bodies, coverage, errors, warnings, artifacts = acquire_symbol(candidate, out / "raw", args.timeout, args.retries, args.pace)
-            previous_artifacts = manifest.get("raw_sources", {}).get(candidate["slug"], {})
-            for source_name, artifact in artifacts.items():
-                previous = previous_artifacts.get(source_name)
-                if (previous and previous.get("sha256") != artifact["sha256"]
-                        and not artifact.get("recovered_invalid_cache")):
-                    raise CaptureError(f"cached raw source hash changed for {source_name}")
-            derived = derive_row(candidate, bodies, as_of)
-            derived["_capture_errors"] = errors
-            derived["_capture_warnings"] = warnings
-            if (derived.get("_identity_isin_reported")
-                    and not derived.get("_identity_isin_matches_catalog")):
-                warnings.append(
-                    "IDENTITY: endpoint ISIN differs from catalog while INFO.insCode matches; "
-                    f"catalog={candidate['isin']!r}, provider={derived['_identity_isin_reported']!r}, "
-                    f"endpoint_instrumentID={derived['_identity_endpoint_instrument_id']!r}"
-                )
-                derived["_capture_warnings"] = warnings
-            if derived["instrument_status"] == "A":
-                output_rows.append(derived)
-                manifest["inactive"] = sorted(set(manifest.get("inactive", [])) - {candidate["slug"]})
-            else:
-                manifest["inactive"] = sorted(set(manifest.get("inactive", [])) | {candidate["slug"]})
-            manifest["completed"] = sorted(set(manifest["completed"]) | {candidate["slug"]})
-            manifest["blocked"].pop(candidate["slug"], None)
-            manifest.setdefault("raw_sources", {})[candidate["slug"]] = artifacts
+            bodies, coverage, errors, warnings, artifacts = acquire_symbol(
+                candidate, out / "raw", args.timeout, args.retries, args.pace
+            )
+
+            # Preserve the previous manifest snapshot for integrity checks.
+            previous_artifacts = manifest.get("raw_sources", {}).get(
+                candidate["slug"], {}
+            )
+
             if warnings:
                 manifest.setdefault("warnings", {})[candidate["slug"]] = warnings
             else:
                 manifest.setdefault("warnings", {}).pop(candidate["slug"], None)
+
+            # Validate against the previous manifest snapshot before replacing it.
+            validate_artifact_hashes(previous_artifacts, artifacts)
+
+            # Persist validated acquisition evidence before derivation, so a
+            # downstream derivation failure does not lose this attempt's sources.
+            manifest.setdefault("raw_sources", {})[candidate["slug"]] = artifacts
+
+            derived = derive_row(candidate, bodies, as_of)
+            derived["_capture_errors"] = errors
+            derived["_capture_warnings"] = warnings
+            status = "active" if derived["instrument_status"] == "A" else "inactive"
+            if status == "active":
+                output_rows.append(derived)
+
+            evidence = {
+                key: derived[key]
+                for key in (
+                    "_identity_verified",
+                    "_identity_endpoint_instrument_id",
+                    "_identity_isin_reported",
+                    "_identity_isin_matches_catalog",
+                    "_inactivity_evidence",
+                    "source_coverage",
+                    "instrument_status",
+                    "last_trade_date",
+                    "trading_days_20d",
+                    "positive_volume_days_20d",
+                    "data_gap_days",
+                    "_a0_a1_rows_equal",
+                )
+                if key in derived
+            }
+            record_manifest_classification(
+                manifest, candidate["slug"], status, evidence
+            )
         except Exception as exc:
             # Keep source-acquisition failures alongside the downstream failure.
             # This prevents a generic "required source missing" message from
             # hiding the actual provider/parser error (for example HTTP 200,
             # zero-byte A0 response).
             details = []
-            if "errors" in locals():
-                details.extend(errors)
-            if "warnings" in locals():
-                details.extend(warnings)
-            manifest["blocked"][candidate["slug"]] = list(dict.fromkeys(
+            details.extend(errors)
+            details.extend(warnings)
+            reason = list(dict.fromkeys(
                 [f"{type(exc).__name__}: {exc}", *details]
             ))
+            record_manifest_classification(
+                manifest,
+                candidate["slug"],
+                "blocked",
+                {"reason": reason},
+            )
+            # Do not carry warnings from an earlier attempt into this result.
+            manifest.setdefault("warnings", {}).pop(candidate["slug"], None)
+
         atomic_json(manifest_path, manifest)
         print(f"[{index}/{len(rows)}] {candidate['symbol']} {'OK' if candidate['slug'] in manifest['completed'] else 'BLOCKED'}", flush=True)
 

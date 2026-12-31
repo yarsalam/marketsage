@@ -5,7 +5,7 @@ import pytest
 
 from scripts.research.adjustment.acquisition.capture_pilot_snapshot import (
     CaptureError, jalali_to_gregorian, parse_last_day, parse_chart, derive_row,
-    selection_eligible,
+    selection_eligible, record_manifest_classification, validate_artifact_hashes,
 )
 
 
@@ -89,6 +89,7 @@ def test_a0_a1_history_date_mismatch_becomes_data_quality_gap():
         "A1": [{"date": date(2026, 12, 26), "volume": 1, "close": 10}],
         "DAILY": [], "PA": [], "SC": [],
         "IDENTITY": {
+            "instrumentID": "IRO1TEST0001",
             "cIsin": "IRO1TEST0001",
             "sector": {"cSecVal": "12 "},
             "subSector": {"cSoSecVal": 1234},
@@ -122,7 +123,7 @@ def test_acquire_symbol_refetches_invalid_cached_a0_and_preserves_original(tmp_p
         if "GetInstrumentShareChange" in url:
             return b'{"instrumentShareChange":[]}'
         if "GetInstrumentIdentity" in url:
-            return b'{"instrumentIdentity":{"instrumentID":"123","cIsin":"IRO1TEST0001"}}'
+            return b'{"instrumentIdentity":{"instrumentID":"IRO1TEST0001","cIsin":"IRO1TEST0001","subSector":{"cSoSecVal":1234}}}'
         if "GetInstrumentInfo" in url:
             return b'{"instrumentInfo":{"insCode":"123"}}'
         if "GetPreparedDataByInsCode" in url:
@@ -136,31 +137,61 @@ def test_acquire_symbol_refetches_invalid_cached_a0_and_preserves_original(tmp_p
     assert bodies["A0"][0]["volume"] == 1
     assert errors == []
     assert target.read_bytes() == b"20261227,100,90,95,98,1,97;"
+    assert artifacts["A0"]["path"] == str(target)
+    assert artifacts["A0"]["sha256"] == capture.sha(target.read_bytes())
+    assert artifacts["A0"]["recovered_invalid_cache"] is True
+
     archived = list(folder.glob("a0.response.invalid-cache-*"))
     assert len(archived) == 1
     assert archived[0].read_bytes() == b"<html>temporary block</html>"
+    assert archived[0].name.endswith(
+        capture.sha(b"<html>temporary block</html>")[:16]
+    )
 
 
-def test_identity_isin_conflict_is_retained_when_info_ins_code_matches():
+def test_identity_instrument_id_mismatch_is_rejected_even_when_info_ins_code_matches():
     candidate = {
         "symbol": "آباد", "slug": "ins-59612098290740355",
         "ins_code": "59612098290740355", "isin": "IRO1ABAD0001",
         "company_name": "توريستي ورفاهي آبادگران ايران", "sector_code": "5510",
     }
     a0 = [{"date": date(2026, 12, 27), "volume": 1, "close": 10}]
+
+    with pytest.raises(CaptureError, match="instrumentID mismatch"):
+        derive_row(candidate, {
+            "A0": a0, "A1": a0, "DAILY": [], "PA": [], "SC": [],
+            "IDENTITY": {
+                "instrumentID": "IRO1ABAD0002",
+                "cIsin": "IRO1ABAD0002",
+                "subSector": {"cSoSecVal": 5510},
+            },
+            "INFO": {"insCode": "59612098290740355", "zTitad": 1000},
+        }, date(2026, 12, 27))
+
+
+
+
+def test_cisin_difference_is_retained_when_instrument_id_matches_catalog():
+    candidate = {
+        "symbol": "TEST", "slug": "ins-123", "ins_code": "123",
+        "isin": "IRO1TEST0001", "company_name": "Test", "sector_code": "1234",
+    }
+    a0 = [{"date": date(2026, 12, 27), "volume": 1, "close": 10}]
+
     row = derive_row(candidate, {
         "A0": a0, "A1": a0, "DAILY": [], "PA": [], "SC": [],
         "IDENTITY": {
-            "instrumentID": "IRO1ABAD0002",
-            "cIsin": "IRO1ABAD0002",
-            "subSector": {"cSoSecVal": 5510},
+            "instrumentID": "IRO1TEST0001",
+            "cIsin": "IRO1TEST0002",
+            "subSector": {"cSoSecVal": 1234},
         },
-        "INFO": {"insCode": "59612098290740355", "zTitad": 1000},
+        "INFO": {"insCode": "123", "zTitad": 1000},
     }, date(2026, 12, 27))
+
     assert row["_identity_verified"] is True
-    assert row["_identity_isin_reported"] == "IRO1ABAD0002"
+    assert row["_identity_endpoint_instrument_id"] == "IRO1TEST0001"
+    assert row["_identity_isin_reported"] == "IRO1TEST0002"
     assert row["_identity_isin_matches_catalog"] is False
-    assert row["_identity_endpoint_instrument_id"] == "IRO1ABAD0002"
 
 
 def test_identity_instrument_id_is_isin_not_numeric_ins_code():
@@ -191,6 +222,7 @@ def test_live_sector_mismatch_is_rejected():
         "A1": [{"date": date(2026, 12, 27), "volume": 1, "close": 10}],
         "DAILY": [], "PA": [], "SC": [],
         "IDENTITY": {
+            "instrumentID": "IRO1TEST0001",
             "cIsin": "IRO1TEST0001", "subSector": {"cSoSecVal": 9999},
         },
         "INFO": {"insCode": "123", "zTitad": 1000},
@@ -208,6 +240,7 @@ def test_live_subsector_integer_is_zero_padded_and_sector_group_is_not_compared(
     row = derive_row(candidate, {
         "A0": a0, "A1": a0, "DAILY": [], "PA": [], "SC": [],
         "IDENTITY": {
+            "instrumentID": "IRO1TEST0001",
             "cIsin": "IRO1TEST0001",
             "sector": {"cSecVal": "01 "},
             "subSector": {"cSoSecVal": 122},
@@ -228,6 +261,7 @@ def test_live_nested_subsector_matches_catalog_sector_code():
     row = derive_row(candidate, {
         "A0": a0, "A1": a0, "DAILY": [], "PA": [], "SC": [],
         "IDENTITY": {
+            "instrumentID": "IRO1FOLD0009",
             "insCode": "46348559193224090", "cIsin": "IRO1FOLD0009",
             "sector": {"cSecVal": "27 "},
             "subSector": {"cSoSecVal": 2710},
@@ -263,6 +297,7 @@ def test_missing_a0_is_classified_inactive_only_with_complete_zero_activity_evid
         ],
         "PA": [], "SC": [],
         "IDENTITY": {
+            "instrumentID": "IRO1TEST0001",
             "cIsin": "IRO1TEST0001",
             "subSector": {"cSoSecVal": 1234},
         },
@@ -286,6 +321,7 @@ def test_missing_a0_with_empty_daily_remains_blocked():
         derive_row(candidate, {
             "DAILY": [], "PA": [], "SC": [],
             "IDENTITY": {
+                "instrumentID": "IRO1TEST0001",
                 "cIsin": "IRO1TEST0001",
                 "subSector": {"cSoSecVal": 1234},
             },
@@ -308,6 +344,7 @@ def test_missing_a0_with_any_daily_activity_remains_blocked():
             }],
             "PA": [], "SC": [],
             "IDENTITY": {
+                "instrumentID": "IRO1TEST0001",
                 "cIsin": "IRO1TEST0001",
                 "subSector": {"cSoSecVal": 1234},
             },
@@ -315,3 +352,207 @@ def test_missing_a0_with_any_daily_activity_remains_blocked():
                 "insCode": "123", "lastDate": 0, "qTotTran5JAvg": 0,
             },
         }, date(2026, 12, 29))
+
+
+@pytest.mark.parametrize(
+    "identity, expected_error",
+    [
+        (
+            {
+                "instrumentID": "IRO1OTHER0001",
+                "cIsin": "IRO1TEST0001",
+                "subSector": {"cSoSecVal": 1234},
+            },
+            "instrumentID mismatch",
+        ),
+        (
+            {
+                "instrumentID": "IRO1TEST0001",
+                "cIsin": "IRO1TEST0001",
+                "subSector": {"cSoSecVal": 9999},
+            },
+            "sub-sector code differs",
+        ),
+    ],
+)
+def test_missing_a0_cannot_bypass_identity_or_sector_verification(
+    identity, expected_error
+):
+    candidate = {
+        "symbol": "TEST", "slug": "ins-123", "ins_code": "123",
+        "isin": "IRO1TEST0001", "company_name": "Test", "sector_code": "1234",
+    }
+
+    with pytest.raises(CaptureError, match=expected_error):
+        derive_row(candidate, {
+            "DAILY": [
+                {
+                    "dEven": 14051208, "qTotTran5J": 0, "qTotCap": 0,
+                    "zTotTran": 0, "pClosing": 100, "pDrCotVal": 100,
+                },
+            ],
+            "PA": [], "SC": [],
+            "IDENTITY": identity,
+            "INFO": {
+                "insCode": "123", "lastDate": 0, "qTotTran5JAvg": 0,
+            },
+        }, date(2026, 12, 29))
+
+
+def test_artifact_hash_validation_accepts_unchanged_source():
+    validate_artifact_hashes(
+        {"A0": {"sha256": "same"}},
+        {"A0": {"sha256": "same", "recovered_invalid_cache": False}},
+    )
+
+
+def test_artifact_hash_validation_rejects_unapproved_change():
+    with pytest.raises(CaptureError, match="cached raw source hash changed for A0"):
+        validate_artifact_hashes(
+            {"A0": {"sha256": "old"}},
+            {"A0": {"sha256": "new", "recovered_invalid_cache": False}},
+        )
+
+
+def test_artifact_hash_validation_accepts_explicit_invalid_cache_recovery():
+    validate_artifact_hashes(
+        {"A0": {"sha256": "old"}},
+        {"A0": {"sha256": "new", "recovered_invalid_cache": True}},
+    )
+
+
+def test_main_preserves_previous_manifest_hash_and_blocks_changed_source(
+    tmp_path, monkeypatch
+):
+    import json
+    import sys
+
+    from scripts.research.adjustment.acquisition import capture_pilot_snapshot as capture
+
+    candidate = {
+        "symbol": "TEST",
+        "slug": "ins-123",
+        "ins_code": "123",
+        "isin": "IRO1TEST0001",
+        "company_name": "Test",
+        "sector_code": "1234",
+    }
+
+    catalog = tmp_path / "catalog.csv"
+    catalog.write_text("test catalog", encoding="utf-8")
+    output = tmp_path / "capture"
+    output.mkdir()
+    manifest_path = output / "capture_manifest.json"
+
+    old_artifact = {
+        "A0": {
+            "path": str(output / "raw" / "ins-123" / "a0.response"),
+            "bytes": 10,
+            "sha256": "old-sha256",
+            "url": "https://example.invalid/a0",
+            "recovered_invalid_cache": False,
+        }
+    }
+
+    previous_manifest = {
+        "schema": "marketsage.pilot.snapshot.capture.v1",
+        "as_of_date": "2026-12-30",
+        "catalog_sha256": capture.sha(catalog.read_bytes()),
+        "candidate_count": 1,
+        "completed": ["ins-123"],
+        "inactive": ["ins-123"],
+        "blocked": {},
+        "warnings": {},
+        "raw_sources": {"ins-123": old_artifact},
+        "classifications": {
+            "ins-123": {"status": "inactive", "instrument_status": "I"}
+        },
+        "production_approved": False,
+    }
+    manifest_path.write_text(
+        json.dumps(previous_manifest), encoding="utf-8"
+    )
+
+    monkeypatch.setattr(capture, "load_catalog", lambda _: [candidate])
+    monkeypatch.setattr(
+        capture, "request",
+        lambda *args, **kwargs: b"20261230;20261230",
+    )
+    monkeypatch.setattr(
+        capture, "acquire_symbol",
+        lambda *args, **kwargs: (
+            {"A0": []}, ["A0"], [], [],
+            {
+                "A0": {
+                    **old_artifact["A0"],
+                    "sha256": "new-sha256",
+                    "recovered_invalid_cache": False,
+                }
+            },
+        ),
+    )
+    monkeypatch.setattr(
+        sys, "argv",
+        [
+            "capture_pilot_snapshot.py",
+            "--catalog", str(catalog),
+            "--output-dir", str(output),
+        ],
+    )
+
+    result = capture.main()
+
+    saved = json.loads(manifest_path.read_text(encoding="utf-8"))
+
+    assert result == 2
+    assert saved["completed"] == []
+    assert saved["inactive"] == []
+    assert "ins-123" in saved["blocked"]
+    assert saved["classifications"]["ins-123"]["status"] == "blocked"
+    assert saved["raw_sources"]["ins-123"]["A0"]["sha256"] == "old-sha256"
+    assert any(
+        "cached raw source hash changed for A0" in reason
+        for reason in saved["blocked"]["ins-123"]
+    )
+
+
+def test_manifest_classification_removes_stale_completed_and_inactive_when_blocked():
+    manifest = {
+        "completed": ["ins-123"],
+        "inactive": ["ins-123"],
+        "blocked": {},
+    }
+
+    record_manifest_classification(
+        manifest, "ins-123", "blocked", {"reason": ["CaptureError: unavailable"]}
+    )
+
+    assert manifest["completed"] == []
+    assert manifest["inactive"] == []
+    assert manifest["blocked"]["ins-123"] == ["CaptureError: unavailable"]
+    assert manifest["classifications"]["ins-123"]["status"] == "blocked"
+
+
+def test_manifest_classification_transitions_blocked_to_inactive_and_active():
+    manifest = {
+        "completed": [],
+        "inactive": [],
+        "blocked": {"ins-123": ["old failure"]},
+    }
+
+    record_manifest_classification(
+        manifest, "ins-123", "inactive",
+        {"_identity_verified": True, "_inactivity_evidence": "daily-zero"},
+    )
+    assert manifest["completed"] == ["ins-123"]
+    assert manifest["inactive"] == ["ins-123"]
+    assert "ins-123" not in manifest["blocked"]
+    assert manifest["classifications"]["ins-123"]["_inactivity_evidence"] == "daily-zero"
+
+    record_manifest_classification(
+        manifest, "ins-123", "active", {"_identity_verified": True}
+    )
+    assert manifest["completed"] == ["ins-123"]
+    assert manifest["inactive"] == []
+    assert "ins-123" not in manifest["blocked"]
+    assert manifest["classifications"]["ins-123"]["status"] == "active"
