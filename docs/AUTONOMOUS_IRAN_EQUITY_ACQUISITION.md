@@ -24,6 +24,21 @@ Optional controls:
 
 The output root contains timestamped run folders. The CODAL archive/checkpoint is kept in the stable codal_archive/ directory beneath the output root so repeated invocations resume rather than restart the search. Each TSETMC attempt is stored separately and never overwrites a previous capture.
 
+## Multi-symbol Pilot 60 run
+
+The same best-effort path can now be executed sequentially across a reviewed Pilot 60 symbol CSV. Generate `pilot_60_symbols.csv` with `build_pilot_60_orchestrator_config.py`, then run:
+
+```bash
+python scripts/research/run_autonomous_iran_equity_universe.py \\
+  --symbols-csv /path/to/pilot_60_symbols.csv \\
+  --output-root "$HOME/marketsage-data/iran-equity-autonomous" \\
+  --codal-max-search-requests 5
+```
+
+The universe runner validates exactly 60 unique symbol/slug/insCode rows, executes one symbol at a time, and preserves a separate report for every symbol. A failed provider process or malformed report for one symbol is recorded as a symbol-scoped failure and does not prevent the remaining symbols from running. CODAL uses a deliberately small per-symbol request budget; repeat the run to resume each symbol's stable CODAL checkpoint without discarding prior evidence. The universe summary includes the catalog SHA-256, per-symbol status, and counts of completed, gap-bearing, and failed runs.
+
+This batch path produces provisional feed-based series and gap reports only. The strict document-backed builder remains Foolad-specific; other symbols stay explicitly provisional until their own event ledgers and reviewed CODAL packets are supplied.
+
 ## Run behavior
 
 1. TSETMC acquisition: A0 and A1 chart histories, daily closing-price history, PA records, SC records, instrument identity and the last-trading-day endpoint are captured independently. Raw transport bytes, decoded payloads, normalized data, request metrics and SHA-256 hashes are retained by the existing downloader.
