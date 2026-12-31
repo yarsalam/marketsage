@@ -5,16 +5,20 @@ on:
     branches: ["research/**"]
     paths:
       - "scripts/research/run_autonomous_iran_equity_adjustment.py"
+      - "scripts/research/run_autonomous_iran_equity_universe.py"
       - "scripts/research/adjustment/acquisition/marketsage_tsetmc_historical_downloader.py"
       - "scripts/research/adjustment/acquisition/download_codal_corporate_actions.py"
       - "tests/test_autonomous_iran_equity_adjustment.py"
+      - "tests/test_autonomous_iran_equity_universe.py"
       - ".github/workflows/autonomous-adjustment-regression.yml"
   pull_request:
     paths:
       - "scripts/research/run_autonomous_iran_equity_adjustment.py"
+      - "scripts/research/run_autonomous_iran_equity_universe.py"
       - "scripts/research/adjustment/acquisition/marketsage_tsetmc_historical_downloader.py"
       - "scripts/research/adjustment/acquisition/download_codal_corporate_actions.py"
       - "tests/test_autonomous_iran_equity_adjustment.py"
+      - "tests/test_autonomous_iran_equity_universe.py"
       - ".github/workflows/autonomous-adjustment-regression.yml"
 
 permissions:
@@ -36,8 +40,10 @@ jobs:
         with:
           python-version: "3.12"
       - name: Compile autonomous acquisition runner
-        run: python -m py_compile scripts/research/run_autonomous_iran_equity_adjustment.py scripts/research/adjustment/acquisition/marketsage_tsetmc_historical_downloader.py scripts/research/adjustment/acquisition/download_codal_corporate_actions.py
+        run: python -m py_compile scripts/research/run_autonomous_iran_equity_adjustment.py scripts/research/run_autonomous_iran_equity_universe.py scripts/research/adjustment/acquisition/marketsage_tsetmc_historical_downloader.py scripts/research/adjustment/acquisition/download_codal_corporate_actions.py
       - name: Test best-effort adjustment and gap-safe behavior
         run: python -m unittest discover -s tests -p "test_autonomous_iran_equity_adjustment.py" -v
+      - name: Test multi-symbol failure isolation and bounded acquisition
+        run: python -m unittest discover -s tests -p "test_autonomous_iran_equity_universe.py" -v
       - name: Run CODAL resume and attachment-validation regressions
         run: python -m unittest scripts.research.adjustment.acquisition.test_download_codal_v2_0_5 -v

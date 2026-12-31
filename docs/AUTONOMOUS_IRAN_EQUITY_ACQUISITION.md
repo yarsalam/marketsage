@@ -4,7 +4,7 @@
 
 Run TSETMC and CODAL acquisition independently for a symbol, preserve raw responses and hashes, calculate a provisional feed-based adjusted OHLCV series from whatever valid TSETMC data arrived, and emit a gap report. A failure or missing document at one provider must not stop the other provider or suppress calculations that are still possible.
 
-The current executable pilot is Foolad (فولاد, insCode 46348559193224090). The acquisition components are reusable; the current strict historical builder and event assumptions are still Foolad-specific.
+The strict document-backed historical builder and its event assumptions are currently Foolad-specific. The generic multi-symbol runner can produce provisional feed-based outputs and per-symbol gap reports for the Pilot 60, but it does not make non-Foolad event ledgers or strict adjustment approvals available.
 
 ## Run locally
 
@@ -23,6 +23,21 @@ Optional controls:
 - `--symbol` and `--ins-code`: override the default instrument identity.
 
 The output root contains timestamped run folders. The CODAL archive/checkpoint is kept in the stable codal_archive/ directory beneath the output root so repeated invocations resume rather than restart the search. Each TSETMC attempt is stored separately and never overwrites a previous capture.
+
+## Multi-symbol Pilot 60 run
+
+The same best-effort path can now be executed sequentially across the canonical research-only Pilot 60 selection. Generate `pilot_60_selection.json` with `build_pilot_60_orchestrator_config.py`, then run:
+
+```bash
+python scripts/research/run_autonomous_iran_equity_universe.py \\
+  --selection-json /path/to/pilot_60_selection.json \\
+  --output-root "$HOME/marketsage-data/iran-equity-autonomous" \\
+  --codal-max-search-requests 5
+```
+
+The universe runner validates the canonical `PILOT_60_SELECTED_RESEARCH_ONLY` JSON and exactly 60 unique symbol/slug/insCode/ISIN identities, executes one symbol at a time, and preserves a separate report for every symbol. A failed provider process or malformed report for one symbol is recorded as a symbol-scoped failure and does not prevent the remaining symbols from running. CODAL uses a deliberately small per-symbol request budget; repeat the run to resume each symbol's stable CODAL checkpoint without discarding prior evidence. The universe summary includes the selection artifact SHA-256, per-symbol status, and counts of completed, gap-bearing, and failed runs.
+
+This batch path produces provisional feed-based series and gap reports only. The strict document-backed builder remains Foolad-specific; other symbols stay explicitly provisional until their own event ledgers and reviewed CODAL packets are supplied.
 
 ## Run behavior
 
