@@ -450,9 +450,9 @@ def test_missing_a0_is_classified_inactive_only_with_complete_zero_activity_evid
     }
     row = derive_row(candidate, {
         "DAILY": [
-            {"dEven": 14051208, "qTotTran5J": 0, "qTotCap": 0,
+            {"insCode": "123", "dEven": 14051208, "qTotTran5J": 0, "qTotCap": 0,
              "zTotTran": 0, "pClosing": 100, "pDrCotVal": 100},
-            {"dEven": 14051007, "qTotTran5J": 0, "qTotCap": 0,
+            {"insCode": "123", "dEven": 14051007, "qTotTran5J": 0, "qTotCap": 0,
              "zTotTran": 0, "pClosing": 99, "pDrCotVal": 0},
         ],
         "PA": [], "SC": [],
@@ -470,6 +470,54 @@ def test_missing_a0_is_classified_inactive_only_with_complete_zero_activity_evid
     assert row["_inactivity_evidence"] == (
         "DAILY_ZERO_ACTIVITY_AND_INFO_ZERO_LASTDATE_AVGVOLUME"
     )
+
+
+def test_missing_a0_accepts_placeholder_prices_when_identity_and_activity_prove_inactivity():
+    candidate = {
+        "symbol": "TEST", "slug": "ins-123", "ins_code": "123",
+        "isin": "IRO1TEST0001", "company_name": "Test", "sector_code": "1234",
+    }
+    row = derive_row(candidate, {
+        "DAILY": [{
+            "insCode": "123", "dEven": 20261230,
+            "qTotTran5J": 0, "qTotCap": 0, "zTotTran": 0,
+            "pClosing": 1000, "pDrCotVal": 1,
+        }],
+        "PA": [], "SC": [],
+        "IDENTITY": {
+            "instrumentID": "IRO1TEST0001",
+            "subSector": {"cSoSecVal": 1234},
+        },
+        "INFO": {
+            "insCode": "123", "lastDate": 0, "qTotTran5JAvg": 0,
+        },
+    }, date(2026, 12, 30))
+    assert row["instrument_status"] == "I"
+    assert row["avg_daily_turnover_20d"] == ""
+    assert row["last_trade_date"] == ""
+
+
+def test_missing_a0_with_daily_rows_for_another_instrument_remains_blocked():
+    candidate = {
+        "symbol": "TEST", "slug": "ins-123", "ins_code": "123",
+        "isin": "IRO1TEST0001", "company_name": "Test", "sector_code": "1234",
+    }
+    with pytest.raises(CaptureError, match="A0 history missing"):
+        derive_row(candidate, {
+            "DAILY": [{
+                "insCode": "999", "dEven": 20261230,
+                "qTotTran5J": 0, "qTotCap": 0, "zTotTran": 0,
+                "pClosing": 1000, "pDrCotVal": 1000,
+            }],
+            "PA": [], "SC": [],
+            "IDENTITY": {
+                "instrumentID": "IRO1TEST0001",
+                "subSector": {"cSoSecVal": 1234},
+            },
+            "INFO": {
+                "insCode": "123", "lastDate": 0, "qTotTran5JAvg": 0,
+            },
+        }, date(2026, 12, 30))
 
 
 def test_missing_a0_with_empty_daily_remains_blocked():
@@ -499,7 +547,7 @@ def test_missing_a0_with_any_daily_activity_remains_blocked():
     with pytest.raises(CaptureError, match="A0 history missing"):
         derive_row(candidate, {
             "DAILY": [{
-                "dEven": 14051208, "qTotTran5J": 1, "qTotCap": 100,
+                "insCode": "123", "dEven": 14051208, "qTotTran5J": 1, "qTotCap": 100,
                 "zTotTran": 1, "pClosing": 100, "pDrCotVal": 100,
             }],
             "PA": [], "SC": [],
@@ -547,7 +595,7 @@ def test_missing_a0_cannot_bypass_identity_or_sector_verification(
         derive_row(candidate, {
             "DAILY": [
                 {
-                    "dEven": 14051208, "qTotTran5J": 0, "qTotCap": 0,
+                    "insCode": "123", "dEven": 14051208, "qTotTran5J": 0, "qTotCap": 0,
                     "zTotTran": 0, "pClosing": 100, "pDrCotVal": 100,
                 },
             ],
