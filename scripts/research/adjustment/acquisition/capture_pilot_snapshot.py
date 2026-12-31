@@ -133,7 +133,7 @@ def jalali_to_gregorian(jy: int, jm: int, jd: int) -> date:
 def parse_tsetmc_daily_date(raw_date) -> date:
     """Parse TSETMC DAILY.dEven in either observed Gregorian or Jalali form."""
     token = str(raw_date).strip()
-    if not re.fullmatch(r"\\d{1,8}", token):
+    if not re.fullmatch(r"\d{1,8}", token):
         raise ValueError(f"invalid TSETMC daily date token: {raw_date!r}")
     token = token.zfill(8)
     year, month, day = int(token[:4]), int(token[4:6]), int(token[6:])
