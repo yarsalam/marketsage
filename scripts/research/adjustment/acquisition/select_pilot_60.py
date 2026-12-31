@@ -79,7 +79,32 @@ def load_snapshot(path: Path, expected_as_of_date: str) -> tuple[list[dict], str
         if not reader.fieldnames or not REQUIRED.issubset(set(reader.fieldnames)):
             missing = sorted(REQUIRED - set(reader.fieldnames or []))
             raise SelectionError(f"missing required columns: {missing}")
-        for line_no, raw in enumerate(reader, 2):
+        raw_records = list(reader)
+
+    # Check snapshot coherence before row-level validation so a mixed snapshot
+    # is reported even when one row also has an invalid last_trade_date.
+    snapshot_dates = []
+    for line_no, raw in enumerate(raw_records, 2):
+        if not any((raw.get(key) or "").strip() for key in REQUIRED):
+            continue
+        try:
+            snapshot_dates.append(date.fromisoformat((raw.get("as_of_date") or "").strip()))
+        except ValueError as exc:
+            raise SelectionError(
+                f"line {line_no}: as_of_date must use YYYY-MM-DD"
+            ) from exc
+    if not snapshot_dates:
+        raise SelectionError("snapshot is empty")
+    snapshots = set(snapshot_dates)
+    if len(snapshots) != 1:
+        raise SelectionError("mixed as_of_date values; one coherent snapshot is required")
+    if next(iter(snapshots)) != expected_date:
+        raise SelectionError(
+            f"snapshot date {next(iter(snapshots)).isoformat()} does not match required "
+            f"as_of_date {expected_date.isoformat()}"
+        )
+
+    for line_no, raw in enumerate(raw_records, 2):
             row = {key: (raw.get(key) or "").strip() for key in REQUIRED}
             if not any(row.values()):
                 continue

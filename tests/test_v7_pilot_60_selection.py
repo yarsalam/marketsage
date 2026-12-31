@@ -132,3 +132,13 @@ def test_duplicate_symbol_names_fail_closed(tmp_path):
     _write(path, [_row(1), _row(2, symbol="S1")])
     with pytest.raises(SelectionError, match="duplicate symbol"):
         load_snapshot(path, "2026-12-27")
+
+
+def test_mixed_snapshot_error_precedes_row_date_validation(tmp_path):
+    path = tmp_path / "mixed-invalid-row.csv"
+    _write(path, [
+        _row(1),
+        _row(2, as_of_date="2026-12-26", last_trade_date="2026-12-27"),
+    ])
+    with pytest.raises(SelectionError, match="mixed as_of_date"):
+        load_snapshot(path, "2026-12-27")
