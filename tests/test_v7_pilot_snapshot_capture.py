@@ -4,8 +4,9 @@ import gzip
 import pytest
 
 from scripts.research.adjustment.acquisition.capture_pilot_snapshot import (
-    CaptureError, jalali_to_gregorian, parse_last_day, parse_chart, derive_row,
-    selection_eligible, record_manifest_classification, validate_artifact_hashes,
+    CaptureError, jalali_to_gregorian, parse_tsetmc_daily_date, parse_last_day,
+    parse_chart, derive_row, selection_eligible, record_manifest_classification,
+    validate_artifact_hashes,
 )
 
 
@@ -14,7 +15,7 @@ def test_jalali_conversion_known_market_date():
 
 
 def test_parse_last_possible_trading_day():
-    assert parse_last_day("14051208;14051207") == jalali_to_gregorian(1405, 12, 8)
+    assert parse_last_day("14051208;14051007") == jalali_to_gregorian(1405, 12, 8)
 
 def test_parse_last_possible_trading_day_gregorian_duplicate_pair():
     assert parse_last_day("20261229;20261229") == date(2026, 12, 29)
@@ -33,7 +34,7 @@ def test_parse_last_possible_trading_day_gregorian_variants(payload):
     "1405-12-08",
     "۱۴۰۵/۱۲/۰۸",
     "١٤٠٥-١٢-٠٨",
-    "LastPossibleDeven=14051208;14051207",
+    "LastPossibleDeven=14051208;14051007",
 ])
 def test_parse_last_possible_trading_day_format_variants(payload):
     assert parse_last_day(payload) == jalali_to_gregorian(1405, 12, 8)
@@ -342,7 +343,7 @@ def test_missing_a0_is_classified_inactive_only_with_complete_zero_activity_evid
         "DAILY": [
             {"dEven": 14051208, "qTotTran5J": 0, "qTotCap": 0,
              "zTotTran": 0, "pClosing": 100, "pDrCotVal": 100},
-            {"dEven": 14051207, "qTotTran5J": 0, "qTotCap": 0,
+            {"dEven": 14051007, "qTotTran5J": 0, "qTotCap": 0,
              "zTotTran": 0, "pClosing": 99, "pDrCotVal": 0},
         ],
         "PA": [], "SC": [],
@@ -606,3 +607,58 @@ def test_manifest_classification_transitions_blocked_to_inactive_and_active():
     assert manifest["inactive"] == []
     assert "ins-123" not in manifest["blocked"]
     assert manifest["classifications"]["ins-123"]["status"] == "active"
+
+
+@pytest.mark.parametrize(
+    "raw_date, expected",
+    [
+        (20261229, date(2026, 12, 29)),
+        ("20200704", date(2020, 7, 4)),
+        (14051208, jalali_to_gregorian(1405, 12, 8)),
+    ],
+)
+def test_parse_tsetmc_daily_date_supports_both_observed_calendars(raw_date, expected):
+    assert parse_tsetmc_daily_date(raw_date) == expected
+
+
+@pytest.mark.parametrize(
+    "daily_date, expected_turnover",
+    [
+        (20261228, 1200.0),
+        (14051007, 800.0),
+    ],
+)
+def test_derive_row_matches_daily_turnover_for_gregorian_and_jalali_dates(
+    daily_date, expected_turnover
+):
+    candidate = {
+        "symbol": "TEST", "slug": "ins-123", "ins_code": "123",
+        "isin": "IRO1TEST0001", "company_name": "Test", "sector_code": "1234",
+    }
+    trade_date = (
+        date(2026, 12, 28)
+        if daily_date == 20261228
+        else jalali_to_gregorian(1405, 10, 7)
+    )
+    chart = [
+        {"date": trade_date, "volume": 10, "close": 100},
+        {"date": date(2026, 12, 29), "volume": 20, "close": 110},
+    ]
+    row = derive_row(candidate, {
+        "A0": chart,
+        "A1": chart,
+        "DAILY": [
+            {"dEven": daily_date, "qTotCap": expected_turnover},
+            {"dEven": 20261229, "qTotCap": 1600.0},
+        ],
+        "PA": [], "SC": [],
+        "IDENTITY": {
+            "instrumentID": "IRO1TEST0001",
+            "cIsin": "IRO1TEST0001",
+            "subSector": {"cSoSecVal": 1234},
+        },
+        "INFO": {"insCode": "123", "zTitad": 1000},
+    }, date(2026, 12, 29))
+
+    assert row["avg_daily_turnover_20d"] == (expected_turnover + 1600.0) / 2
+    assert row["data_gap_days"] == 18

@@ -130,6 +130,20 @@ def jalali_to_gregorian(jy: int, jm: int, jd: int) -> date:
     return date(gy, gm, gd)
 
 
+def parse_tsetmc_daily_date(raw_date) -> date:
+    """Parse TSETMC DAILY.dEven in either observed Gregorian or Jalali form."""
+    token = str(raw_date).strip()
+    if not re.fullmatch(r"\d{1,8}", token):
+        raise ValueError(f"invalid TSETMC daily date token: {raw_date!r}")
+    token = token.zfill(8)
+    year, month, day = int(token[:4]), int(token[4:6]), int(token[6:])
+    if 1900 <= year <= 2100:
+        return date(year, month, day)
+    if 1300 <= year <= 1499:
+        return jalali_to_gregorian(year, month, day)
+    raise ValueError(f"unsupported TSETMC daily date year: {year}")
+
+
 def parse_last_day(text: str) -> date:
     # LastPossibleDeven has been observed as a semicolon-delimited pair of
     # Gregorian dates (e.g. 20261229;20261229), while older responses use
@@ -501,20 +515,18 @@ def derive_row(candidate: dict, bodies: dict, as_of: date) -> dict:
         raise CaptureError("no recent A0 observations")
     # Short history is retained as a data-quality condition, not silently discarded.
 
-    # Daily-list date/turnover extraction is schema-checked; do not infer value
-    # from close*volume. TSETMC dates are Jalali YYYYMMDD.
+    # Daily-list dEven has been observed in both Gregorian (e.g. 20261229)
+    # and Jalali (e.g. 14051208) YYYYMMDD form. Detect the calendar by year;
+    # never feed Gregorian years to the Jalali converter.
     daily_by_date = {}
     for item in daily:
         raw_date = first_value(item, ("dEven", "deven", "DEven"))
         value = numeric(first_value(item, ("qTotCap", "qTotCap5J", "totalValue", "tval")))
         if raw_date is None:
             continue
-        token = str(raw_date).zfill(8)
-        if not re.fullmatch(r"1[34]\d{6}", token):
-            continue
         try:
-            gdate = jalali_to_gregorian(int(token[:4]), int(token[4:6]), int(token[6:]))
-        except ValueError:
+            gdate = parse_tsetmc_daily_date(raw_date)
+        except (TypeError, ValueError, OverflowError):
             continue
         daily_by_date[gdate] = value
 
