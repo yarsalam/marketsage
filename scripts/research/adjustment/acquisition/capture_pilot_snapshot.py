@@ -72,29 +72,36 @@ def validate_artifact_hashes(
 def record_manifest_classification(
     manifest: dict, slug: str, status: str, evidence: dict | None = None
 ) -> None:
-    """Keep completed/inactive/blocked mutually consistent for one symbol."""
-    if status not in {"active", "inactive", "blocked"}:
+    """Keep terminal acquisition classifications mutually consistent."""
+    supported = {
+        "active", "inactive", "blocked", "market_fourth_no_price_history"
+    }
+    if status not in supported:
         raise ValueError(f"unsupported classification status: {status}")
 
     evidence = dict(evidence or {})
     completed = set(manifest.get("completed", []))
     inactive = set(manifest.get("inactive", []))
+    market_fourth = set(manifest.get("market_fourth_no_price_history", []))
     blocked = manifest.setdefault("blocked", {})
 
+    completed.discard(slug)
+    inactive.discard(slug)
+    market_fourth.discard(slug)
+    blocked.pop(slug, None)
+
     if status == "blocked":
-        completed.discard(slug)
-        inactive.discard(slug)
         blocked[slug] = evidence.get("reason", [])
+    elif status == "market_fourth_no_price_history":
+        market_fourth.add(slug)
     else:
         completed.add(slug)
-        blocked.pop(slug, None)
         if status == "inactive":
             inactive.add(slug)
-        else:
-            inactive.discard(slug)
 
     manifest["completed"] = sorted(completed)
     manifest["inactive"] = sorted(inactive)
+    manifest["market_fourth_no_price_history"] = sorted(market_fourth)
     manifest.setdefault("classifications", {})[slug] = {
         "status": status,
         **evidence,
@@ -506,6 +513,27 @@ def derive_row(candidate: dict, bodies: dict, as_of: date) -> dict:
             f"raw_provider={provider_sector_raw!r}"
         )
     if not a0:
+        market_group_title = str(
+            first_value(info, ("cgrValCotTitle", "cgrvalcottitle")) or ""
+        ).strip()
+        if not a1 and market_group_title == "بازار چهارم بورس":
+            # A market-group/access classification, not proof of delisting or
+            # permanent inactivity. Keep it out of metrics and inactive rows.
+            return {
+                "_classification_status": "market_fourth_no_price_history",
+                "_market_group_field": "cgrValCotTitle",
+                "_market_group_title": market_group_title,
+                "_a0_a1_missing": True,
+                "_identity_verified": True,
+                "_identity_isin_reported": str(provider_isin or ""),
+                "_identity_isin_matches_catalog": bool(
+                    provider_isin
+                    and str(provider_isin).strip() == candidate["isin"]
+                ),
+                "_identity_endpoint_instrument_id": str(provider_instrument_id),
+                "_codal_records_observed": len(codal),
+            }
+
         activity_fields = ("qTotTran5J", "qTotCap", "zTotTran")
         expected_code = str(candidate["ins_code"]).strip()
         daily_is_proven_inactive = bool(daily)
@@ -736,7 +764,8 @@ def run_offline_rebuild(args, parser) -> int:
         "started_at_utc": datetime.now(timezone.utc).isoformat(),
         "catalog_sha256": catalog_digest,
         "candidate_count": len(rows),
-        "completed": [], "inactive": [], "blocked": {}, "warnings": {},
+        "completed": [], "inactive": [], "blocked": {},
+        "market_fourth_no_price_history": [], "warnings": {},
         "raw_sources": {}, "classifications": {},
         "last_possible_trading_day": {
             "path": str(last_path), "bytes": len(last_raw), "sha256": last_digest,
@@ -758,7 +787,9 @@ def run_offline_rebuild(args, parser) -> int:
             derived = derive_row(candidate, bodies, as_of)
             derived["_capture_errors"] = errors
             derived["_capture_warnings"] = warnings
-            status = "active" if derived["instrument_status"] == "A" else "inactive"
+            status = derived.get("_classification_status") or (
+                "active" if derived["instrument_status"] == "A" else "inactive"
+            )
             if status == "active":
                 output_rows.append(derived)
             evidence = {
@@ -766,7 +797,10 @@ def run_offline_rebuild(args, parser) -> int:
                 for key in (
                     "_identity_verified", "_identity_endpoint_instrument_id",
                     "_identity_isin_reported", "_identity_isin_matches_catalog",
-                    "_inactivity_evidence", "source_coverage", "instrument_status",
+                    "_classification_status", "_market_group_field",
+                    "_market_group_title", "_a0_a1_missing",
+                    "_codal_records_observed", "_inactivity_evidence",
+                    "source_coverage", "instrument_status",
                     "last_trade_date", "trading_days_20d", "positive_volume_days_20d",
                     "data_gap_days", "_a0_a1_rows_equal",
                 ) if key in derived
@@ -801,6 +835,9 @@ def run_offline_rebuild(args, parser) -> int:
     manifest["metrics_rows"] = len(output_rows)
     manifest["active_candidate_count"] = len(output_rows)
     manifest["inactive_candidate_count"] = len(manifest["inactive"])
+    manifest["market_fourth_no_price_history_count"] = len(
+        manifest.get("market_fourth_no_price_history", [])
+    )
     eligible = selection_eligible(len(output_rows), args.minimum_metrics_rows)
     manifest["selection_eligible"] = eligible
     manifest["selection_eligibility_minimum_metrics_rows"] = args.minimum_metrics_rows
@@ -809,6 +846,8 @@ def run_offline_rebuild(args, parser) -> int:
             "CAPTURE_PARTIAL_USABLE_WITH_BLOCKERS" if eligible
             else "CAPTURE_INSUFFICIENT_ROWS_WITH_BLOCKERS"
         )
+    elif manifest.get("market_fourth_no_price_history"):
+        manifest["status"] = "CAPTURE_COMPLETE_WITH_NON_PRICE_MARKET"
     else:
         manifest["status"] = (
             "CAPTURE_COMPLETE_WITH_WARNINGS" if manifest["warnings"]
@@ -867,12 +906,14 @@ def main() -> int:
         manifest = {"schema": "marketsage.pilot.snapshot.capture.v1", "as_of_date": as_of.isoformat(),
                     "started_at_utc": datetime.now(timezone.utc).isoformat(),
                     "catalog_sha256": catalog_digest, "candidate_count": len(rows),
-                    "completed": [], "inactive": [], "blocked": {}, "warnings": {}, "raw_sources": {},
+                    "completed": [], "inactive": [], "blocked": {},
+                    "market_fourth_no_price_history": [], "warnings": {}, "raw_sources": {},
                     "classifications": {}, "production_approved": False}
     manifest.setdefault("classifications", {})
     manifest.setdefault("completed", [])
     manifest.setdefault("inactive", [])
     manifest.setdefault("blocked", {})
+    manifest.setdefault("market_fourth_no_price_history", [])
     manifest.setdefault("warnings", {})
     manifest.setdefault("raw_sources", {})
 
@@ -919,6 +960,11 @@ def main() -> int:
                     "_identity_endpoint_instrument_id",
                     "_identity_isin_reported",
                     "_identity_isin_matches_catalog",
+                    "_classification_status",
+                    "_market_group_field",
+                    "_market_group_title",
+                    "_a0_a1_missing",
+                    "_codal_records_observed",
                     "_inactivity_evidence",
                     "source_coverage",
                     "instrument_status",
@@ -966,6 +1012,9 @@ def main() -> int:
     manifest["metrics_rows"] = len(output_rows)
     manifest["active_candidate_count"] = len(output_rows)
     manifest["inactive_candidate_count"] = len(manifest.get("inactive", []))
+    manifest["market_fourth_no_price_history_count"] = len(
+        manifest.get("market_fourth_no_price_history", [])
+    )
     eligible = selection_eligible(len(output_rows), args.minimum_metrics_rows)
     manifest["selection_eligible"] = eligible
     manifest["selection_eligibility_minimum_metrics_rows"] = args.minimum_metrics_rows
@@ -974,6 +1023,8 @@ def main() -> int:
             "CAPTURE_PARTIAL_USABLE_WITH_BLOCKERS" if eligible
             else "CAPTURE_INSUFFICIENT_ROWS_WITH_BLOCKERS"
         )
+    elif manifest.get("market_fourth_no_price_history"):
+        manifest["status"] = "CAPTURE_COMPLETE_WITH_NON_PRICE_MARKET"
     else:
         manifest["status"] = "CAPTURE_COMPLETE_WITH_WARNINGS" if manifest.get("warnings") else "CAPTURE_COMPLETE"
     atomic_json(manifest_path, manifest)
