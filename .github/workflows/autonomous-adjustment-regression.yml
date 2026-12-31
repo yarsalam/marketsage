@@ -14,9 +14,11 @@ on:
   pull_request:
     paths:
       - "scripts/research/run_autonomous_iran_equity_adjustment.py"
+      - "scripts/research/run_autonomous_iran_equity_universe.py"
       - "scripts/research/adjustment/acquisition/marketsage_tsetmc_historical_downloader.py"
       - "scripts/research/adjustment/acquisition/download_codal_corporate_actions.py"
       - "tests/test_autonomous_iran_equity_adjustment.py"
+      - "tests/test_autonomous_iran_equity_universe.py"
       - ".github/workflows/autonomous-adjustment-regression.yml"
 
 permissions:
