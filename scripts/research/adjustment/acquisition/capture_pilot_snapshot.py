@@ -590,6 +590,182 @@ def selection_eligible(metrics_rows: int, minimum_metrics_rows: int) -> bool:
     return metrics_rows >= minimum_metrics_rows
 
 
+
+def acquire_symbol_offline(
+    row: dict, raw_root: Path, expected_artifacts: dict
+):
+    """Parse only previously captured raw bytes; never request or mutate files."""
+    folder = raw_root / row["slug"]
+    bodies, coverage, errors, warnings, artifacts = {}, [], [], [], {}
+    expected = {
+        "A0": None, "A1": None, "DAILY": ("closingPriceDaily", list),
+        "PA": ("priceAdjust", list), "SC": ("instrumentShareChange", list),
+        "IDENTITY": ("instrumentIdentity", dict), "INFO": ("instrumentInfo", dict),
+        "CODAL": ("preparedData", list),
+    }
+    urls = endpoint_urls(row["ins_code"], row["symbol"])
+    for name, url in urls.items():
+        target = folder / f"{name.lower()}.response"
+        recorded = expected_artifacts.get(name)
+        try:
+            if not isinstance(recorded, dict) or not recorded.get("sha256"):
+                raise CaptureError(f"{name}: source is absent from the acquisition manifest")
+            if not target.is_file():
+                raise CaptureError(f"{name}: raw response file is missing")
+            raw = target.read_bytes()
+            digest = sha(raw)
+            if digest != recorded["sha256"]:
+                raise CaptureError(
+                    f"{name}: raw response hash mismatch; "
+                    f"manifest={recorded['sha256']}, actual={digest}"
+                )
+            parsed = parse_source_response(name, raw, expected)
+            artifacts[name] = {
+                "path": str(target), "bytes": len(raw), "sha256": digest,
+                "url": recorded.get("url", url), "offline_source": True,
+                "recovered_invalid_cache": False,
+            }
+            bodies[name] = parsed
+            coverage.append(
+                name if name in {"A0", "A1", "DAILY", "PA", "SC"}
+                else "CODAL" if name == "CODAL" else None
+            )
+        except Exception as exc:
+            message = f"{name}: {type(exc).__name__}: {exc}"
+            (errors if name in {"A0", "IDENTITY", "INFO"} else warnings).append(message)
+    return bodies, sorted({x for x in coverage if x}), errors, warnings, artifacts
+
+
+def run_offline_rebuild(args, parser) -> int:
+    """Rebuild a provisional snapshot from immutable captured artifacts only."""
+    source = args.offline_rebuild.resolve()
+    output = args.output_dir.resolve()
+    if not source.is_dir():
+        parser.error("--offline-rebuild must point to an existing capture directory")
+    if output == source or source in output.parents:
+        parser.error("offline output must be outside the source capture directory")
+    if output.exists() and any(output.iterdir()):
+        parser.error("offline output directory must be new or empty")
+    source_manifest_path = source / "capture_manifest.json"
+    if not source_manifest_path.is_file():
+        raise CaptureError("offline source capture_manifest.json is missing")
+    source_manifest = json.loads(source_manifest_path.read_text(encoding="utf-8"))
+    catalog_digest = sha(args.catalog.read_bytes())
+    if source_manifest.get("catalog_sha256") != catalog_digest:
+        raise CaptureError("offline catalog SHA256 does not match source capture manifest")
+
+    last_path = source / "raw" / "last_possible_trading_day.response"
+    if not last_path.is_file():
+        raise CaptureError("offline LastPossibleDeven raw response is missing")
+    last_raw = last_path.read_bytes()
+    last_record = source_manifest.get("last_possible_trading_day") or {}
+    last_digest = sha(last_raw)
+    if not last_record.get("sha256") or last_record["sha256"] != last_digest:
+        raise CaptureError("offline LastPossibleDeven raw response hash mismatch")
+    as_of = parse_last_day(last_raw.decode("utf-8-sig", errors="replace"))
+    if source_manifest.get("as_of_date") != as_of.isoformat():
+        raise CaptureError("offline LastPossibleDeven date differs from source manifest")
+
+    rows = load_catalog(args.catalog)
+    if args.limit:
+        rows = rows[:args.limit]
+    output.mkdir(parents=True, exist_ok=True)
+    manifest = {
+        "schema": "marketsage.pilot.snapshot.capture.v1",
+        "mode": "OFFLINE_REBUILD",
+        "source_capture_dir": str(source),
+        "source_manifest_sha256": sha(source_manifest_path.read_bytes()),
+        "as_of_date": as_of.isoformat(),
+        "started_at_utc": datetime.now(timezone.utc).isoformat(),
+        "catalog_sha256": catalog_digest,
+        "candidate_count": len(rows),
+        "completed": [], "inactive": [], "blocked": {}, "warnings": {},
+        "raw_sources": {}, "classifications": {},
+        "last_possible_trading_day": {
+            "path": str(last_path), "bytes": len(last_raw), "sha256": last_digest,
+            "source_capture_dir": str(source),
+        },
+        "production_approved": False,
+    }
+    output_rows = []
+    for index, candidate in enumerate(rows, 1):
+        symbol_artifacts = source_manifest.get("raw_sources", {}).get(
+            candidate["slug"], {}
+        )
+        bodies, coverage, errors, warnings, artifacts = acquire_symbol_offline(
+            candidate, source / "raw", symbol_artifacts
+        )
+        if warnings:
+            manifest["warnings"][candidate["slug"]] = warnings
+        try:
+            derived = derive_row(candidate, bodies, as_of)
+            derived["_capture_errors"] = errors
+            derived["_capture_warnings"] = warnings
+            status = "active" if derived["instrument_status"] == "A" else "inactive"
+            if status == "active":
+                output_rows.append(derived)
+            evidence = {
+                key: derived[key]
+                for key in (
+                    "_identity_verified", "_identity_endpoint_instrument_id",
+                    "_identity_isin_reported", "_identity_isin_matches_catalog",
+                    "_inactivity_evidence", "source_coverage", "instrument_status",
+                    "last_trade_date", "trading_days_20d", "positive_volume_days_20d",
+                    "data_gap_days", "_a0_a1_rows_equal",
+                ) if key in derived
+            }
+            record_manifest_classification(manifest, candidate["slug"], status, evidence)
+            manifest["raw_sources"][candidate["slug"]] = artifacts
+        except Exception as exc:
+            details = [*errors, *warnings]
+            reason = list(dict.fromkeys(
+                [f"{type(exc).__name__}: {exc}", *details]
+            ))
+            record_manifest_classification(
+                manifest, candidate["slug"], "blocked", {"reason": reason}
+            )
+            manifest["raw_sources"][candidate["slug"]] = artifacts
+            manifest["warnings"].pop(candidate["slug"], None)
+        atomic_json(output / "capture_manifest.json", manifest)
+        print(
+            f"[{index}/{len(rows)}] {candidate['symbol']} "
+            f"{'OK' if candidate['slug'] in manifest['completed'] else 'BLOCKED'}",
+            flush=True,
+        )
+
+    with (output / "pilot_snapshot_metrics.csv").open(
+        "w", encoding="utf-8-sig", newline=""
+    ) as stream:
+        writer = csv.DictWriter(stream, fieldnames=FIELDS, lineterminator="\n")
+        writer.writeheader()
+        for row in output_rows:
+            writer.writerow({key: row.get(key, "") for key in FIELDS})
+    manifest["finished_at_utc"] = datetime.now(timezone.utc).isoformat()
+    manifest["metrics_rows"] = len(output_rows)
+    manifest["active_candidate_count"] = len(output_rows)
+    manifest["inactive_candidate_count"] = len(manifest["inactive"])
+    eligible = selection_eligible(len(output_rows), args.minimum_metrics_rows)
+    manifest["selection_eligible"] = eligible
+    manifest["selection_eligibility_minimum_metrics_rows"] = args.minimum_metrics_rows
+    if manifest["blocked"]:
+        manifest["status"] = (
+            "CAPTURE_PARTIAL_USABLE_WITH_BLOCKERS" if eligible
+            else "CAPTURE_INSUFFICIENT_ROWS_WITH_BLOCKERS"
+        )
+    else:
+        manifest["status"] = (
+            "CAPTURE_COMPLETE_WITH_WARNINGS" if manifest["warnings"]
+            else "CAPTURE_COMPLETE"
+        )
+    manifest["production_approved"] = False
+    atomic_json(output / "capture_manifest.json", manifest)
+    print(json.dumps({k: manifest[k] for k in (
+        "status", "as_of_date", "candidate_count", "active_candidate_count",
+        "inactive_candidate_count", "metrics_rows", "selection_eligible", "blocked"
+    )}, ensure_ascii=False, indent=2))
+    return 0 if eligible else 2
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--catalog", type=Path, required=True)
@@ -600,9 +776,15 @@ def main() -> int:
     parser.add_argument("--pace", type=float, default=0.25)
     parser.add_argument("--timeout", type=int, default=30)
     parser.add_argument("--retries", type=int, default=2)
+    parser.add_argument(
+        "--offline-rebuild", type=Path, default=None, metavar="SOURCE_CAPTURE_DIR",
+        help="rebuild from an existing capture raw/ directory without network access",
+    )
     args = parser.parse_args()
     if args.minimum_metrics_rows < 60:
         parser.error("--minimum-metrics-rows must be at least 60")
+    if args.offline_rebuild is not None:
+        return run_offline_rebuild(args, parser)
     out = args.output_dir.resolve()
     out.mkdir(parents=True, exist_ok=True)
     rows = load_catalog(args.catalog)
