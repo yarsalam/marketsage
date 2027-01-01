@@ -301,10 +301,17 @@ def build_theoretical_total_return_portfolio(raw_rows: list[dict], tr_events: li
             else:
                 raise ValueError(f"Unsupported TR event type {event_type!r} at {event_id}")
 
-            if abs(shares-_num(event,'shares_after_event'))>1e-6:
+            post_shares_match = abs(
+                shares - _num(event, 'shares_after_event')
+            ) <= 1e-6
+            post_restricted_match = abs(
+                restricted - _num(event, 'restricted_asset_after_event_irr')
+            ) <= 1e-6
+            if not post_shares_match:
                 raise ValueError(f"Event post-share state mismatch at {event_id}")
-            if abs(restricted-_num(event,'restricted_asset_after_event_irr'))>1e-6:
+            if not post_restricted_match:
                 raise ValueError(f"Event restricted-asset state mismatch at {event_id}")
+            event_state_matches_ledger = post_shares_match and post_restricted_match
             applied.append(event_id)
             applied_count+=1
             audit.append({
@@ -317,7 +324,7 @@ def build_theoretical_total_return_portfolio(raw_rows: list[dict], tr_events: li
                 'pre_state_matches_event_ledger':str(pre_shares_ok and pre_restricted_ok).lower(),
                 'event_math_matches':str(event_math_ok).lower(),
                 'rights_valuation_check':rights_check,
-                'event_state_matches_ledger':'true',
+                'event_state_matches_ledger':str(event_state_matches_ledger).lower(),
                 'actual_payment_dates_used':'false',
                 'investor_realized_return':'false',
             })
