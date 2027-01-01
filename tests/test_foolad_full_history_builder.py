@@ -103,6 +103,7 @@ class FooladFullHistoryBuilderTests(unittest.TestCase):
             self.assertTrue(all(row["pre_state_matches_event_ledger"] == "true" for row in tr_audit))
             self.assertTrue(all(row["event_math_matches"] == "true" for row in tr_audit))
             self.assertTrue(all(row["event_state_matches_ledger"] == "true" for row in tr_audit))
+            self.assertTrue(all("event_state_matches_ledger" in row for row in tr_audit))
 
             # Same-date PA+SC: PA is applied once to price; SC remains an
             # independent share/volume factor. Never multiply PA and SC for price.
