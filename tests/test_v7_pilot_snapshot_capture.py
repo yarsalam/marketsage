@@ -200,6 +200,115 @@ def test_acquire_symbol_refetches_invalid_cached_a0_and_preserves_original(tmp_p
     )
 
 
+def test_acquire_symbol_retries_empty_and_html_chart_payloads(tmp_path, monkeypatch):
+    from scripts.research.adjustment.acquisition import capture_pilot_snapshot as capture
+
+    candidate = {
+        "symbol": "TEST", "slug": "ins-123", "ins_code": "123",
+        "isin": "IRO1TEST0001", "company_name": "Test", "sector_code": "1234",
+    }
+    attempts = {"A0": 0, "A1": 0}
+
+    def fake_request(url, timeout, retries, pace):
+        if "t=ph&a=0" in url:
+            attempts["A0"] += 1
+            return b"" if attempts["A0"] == 1 else b"20261227,100,90,95,98,1,97;"
+        if "t=ph&a=1" in url:
+            attempts["A1"] += 1
+            return (
+                b"<html>temporary challenge</html>"
+                if attempts["A1"] == 1
+                else b"20261227,100,90,95,98,1,97;"
+            )
+        if "GetClosingPriceDailyList" in url:
+            return b'{"closingPriceDaily":[]}'
+        if "GetPriceAdjustList" in url:
+            return b'{"priceAdjust":[]}'
+        if "GetInstrumentShareChange" in url:
+            return b'{"instrumentShareChange":[]}'
+        if "GetInstrumentIdentity" in url:
+            return b'{"instrumentIdentity":{"instrumentID":"IRO1TEST0001","cIsin":"IRO1TEST0001","subSector":{"cSoSecVal":1234}}}'
+        if "GetInstrumentInfo" in url:
+            return b'{"instrumentInfo":{"insCode":"123"}}'
+        if "GetPreparedDataByInsCode" in url:
+            return b'{"preparedData":[]}'
+        raise AssertionError(url)
+
+    monkeypatch.setattr(capture, "request", fake_request)
+    monkeypatch.setattr(capture.time, "sleep", lambda _: None)
+
+    bodies, _, errors, warnings, artifacts = capture.acquire_symbol(
+        candidate, tmp_path, timeout=1, retries=1, pace=0
+    )
+
+    assert attempts == {"A0": 2, "A1": 2}
+    assert bodies["A0"][0]["volume"] == 1
+    assert bodies["A1"][0]["volume"] == 1
+    assert errors == []
+    assert warnings == []
+    assert artifacts["A0"]["request_attempts"] == 2
+    assert artifacts["A1"]["request_attempts"] == 2
+
+    folder = tmp_path / candidate["slug"]
+    assert (folder / "a0.response").read_bytes().startswith(b"20261227")
+    assert (folder / "a1.response").read_bytes().startswith(b"20261227")
+    failed_a0 = list(folder.glob("a0.response.failed-*"))
+    failed_a1 = list(folder.glob("a1.response.failed-*"))
+    assert len(failed_a0) == 1 and failed_a0[0].read_bytes() == b""
+    assert len(failed_a1) == 1
+    assert failed_a1[0].read_bytes() == b"<html>temporary challenge</html>"
+
+
+def test_acquire_symbol_keeps_chart_blocked_after_content_retries_exhausted(
+    tmp_path, monkeypatch
+):
+    from scripts.research.adjustment.acquisition import capture_pilot_snapshot as capture
+
+    candidate = {
+        "symbol": "TEST", "slug": "ins-123", "ins_code": "123",
+        "isin": "IRO1TEST0001", "company_name": "Test", "sector_code": "1234",
+    }
+
+    def fake_request(url, timeout, retries, pace):
+        if "t=ph&a=0" in url:
+            return b""
+        if "t=ph&a=1" in url:
+            return b"20261227,100,90,95,98,1,97;"
+        if "GetClosingPriceDailyList" in url:
+            return b'{"closingPriceDaily":[]}'
+        if "GetPriceAdjustList" in url:
+            return b'{"priceAdjust":[]}'
+        if "GetInstrumentShareChange" in url:
+            return b'{"instrumentShareChange":[]}'
+        if "GetInstrumentIdentity" in url:
+            return b'{"instrumentIdentity":{"instrumentID":"IRO1TEST0001","cIsin":"IRO1TEST0001","subSector":{"cSoSecVal":1234}}}'
+        if "GetInstrumentInfo" in url:
+            return b'{"instrumentInfo":{"insCode":"123"}}'
+        if "GetPreparedDataByInsCode" in url:
+            return b'{"preparedData":[]}'
+        raise AssertionError(url)
+
+    monkeypatch.setattr(capture, "request", fake_request)
+    monkeypatch.setattr(capture.time, "sleep", lambda _: None)
+
+    bodies, _, errors, _, artifacts = capture.acquire_symbol(
+        candidate, tmp_path, timeout=1, retries=1, pace=0
+    )
+
+    assert "A0" not in bodies
+    assert any(
+        "A0 failed after 2 content/transport attempts" in error
+        and "attempt 2/2" in error
+        for error in errors
+    )
+    assert "A1" in bodies
+    assert "A0" not in artifacts
+    folder = tmp_path / candidate["slug"]
+    assert not (folder / "a0.response").exists()
+    failed_a0 = list(folder.glob("a0.response.failed-*"))
+    assert len(failed_a0) == 1 and failed_a0[0].read_bytes() == b""
+
+
 def test_identity_instrument_id_mismatch_is_rejected_even_when_info_ins_code_matches():
     candidate = {
         "symbol": "آباد", "slug": "ins-59612098290740355",
@@ -341,9 +450,9 @@ def test_missing_a0_is_classified_inactive_only_with_complete_zero_activity_evid
     }
     row = derive_row(candidate, {
         "DAILY": [
-            {"dEven": 14051208, "qTotTran5J": 0, "qTotCap": 0,
+            {"insCode": "123", "dEven": 14051208, "qTotTran5J": 0, "qTotCap": 0,
              "zTotTran": 0, "pClosing": 100, "pDrCotVal": 100},
-            {"dEven": 14051007, "qTotTran5J": 0, "qTotCap": 0,
+            {"insCode": "123", "dEven": 14051007, "qTotTran5J": 0, "qTotCap": 0,
              "zTotTran": 0, "pClosing": 99, "pDrCotVal": 0},
         ],
         "PA": [], "SC": [],
@@ -361,6 +470,54 @@ def test_missing_a0_is_classified_inactive_only_with_complete_zero_activity_evid
     assert row["_inactivity_evidence"] == (
         "DAILY_ZERO_ACTIVITY_AND_INFO_ZERO_LASTDATE_AVGVOLUME"
     )
+
+
+def test_missing_a0_accepts_placeholder_prices_when_identity_and_activity_prove_inactivity():
+    candidate = {
+        "symbol": "TEST", "slug": "ins-123", "ins_code": "123",
+        "isin": "IRO1TEST0001", "company_name": "Test", "sector_code": "1234",
+    }
+    row = derive_row(candidate, {
+        "DAILY": [{
+            "insCode": "123", "dEven": 20261230,
+            "qTotTran5J": 0, "qTotCap": 0, "zTotTran": 0,
+            "pClosing": 1000, "pDrCotVal": 1,
+        }],
+        "PA": [], "SC": [],
+        "IDENTITY": {
+            "instrumentID": "IRO1TEST0001",
+            "subSector": {"cSoSecVal": 1234},
+        },
+        "INFO": {
+            "insCode": "123", "lastDate": 0, "qTotTran5JAvg": 0,
+        },
+    }, date(2026, 12, 30))
+    assert row["instrument_status"] == "I"
+    assert row["avg_daily_turnover_20d"] == ""
+    assert row["last_trade_date"] == ""
+
+
+def test_missing_a0_with_daily_rows_for_another_instrument_remains_blocked():
+    candidate = {
+        "symbol": "TEST", "slug": "ins-123", "ins_code": "123",
+        "isin": "IRO1TEST0001", "company_name": "Test", "sector_code": "1234",
+    }
+    with pytest.raises(CaptureError, match="A0 history missing"):
+        derive_row(candidate, {
+            "DAILY": [{
+                "insCode": "999", "dEven": 20261230,
+                "qTotTran5J": 0, "qTotCap": 0, "zTotTran": 0,
+                "pClosing": 1000, "pDrCotVal": 1000,
+            }],
+            "PA": [], "SC": [],
+            "IDENTITY": {
+                "instrumentID": "IRO1TEST0001",
+                "subSector": {"cSoSecVal": 1234},
+            },
+            "INFO": {
+                "insCode": "123", "lastDate": 0, "qTotTran5JAvg": 0,
+            },
+        }, date(2026, 12, 30))
 
 
 def test_missing_a0_with_empty_daily_remains_blocked():
@@ -390,7 +547,7 @@ def test_missing_a0_with_any_daily_activity_remains_blocked():
     with pytest.raises(CaptureError, match="A0 history missing"):
         derive_row(candidate, {
             "DAILY": [{
-                "dEven": 14051208, "qTotTran5J": 1, "qTotCap": 100,
+                "insCode": "123", "dEven": 14051208, "qTotTran5J": 1, "qTotCap": 100,
                 "zTotTran": 1, "pClosing": 100, "pDrCotVal": 100,
             }],
             "PA": [], "SC": [],
@@ -438,7 +595,7 @@ def test_missing_a0_cannot_bypass_identity_or_sector_verification(
         derive_row(candidate, {
             "DAILY": [
                 {
-                    "dEven": 14051208, "qTotTran5J": 0, "qTotCap": 0,
+                    "insCode": "123", "dEven": 14051208, "qTotTran5J": 0, "qTotCap": 0,
                     "zTotTran": 0, "pClosing": 100, "pDrCotVal": 100,
                 },
             ],
@@ -776,3 +933,81 @@ def test_offline_acquisition_missing_manifest_entry_is_blocked_not_fetched(
     assert any("absent from the acquisition manifest" in error for error in errors)
 
 
+
+
+def test_market_fourth_without_a0_a1_history_gets_separate_classification():
+    candidate = {
+        "symbol": "TEST", "slug": "ins-123", "ins_code": "123",
+        "isin": "IRO1TEST0001", "company_name": "Test", "sector_code": "1234",
+    }
+    result = derive_row(candidate, {
+        "DAILY": [], "PA": [], "SC": [],
+        "CODAL": [{"letterCode": "some-codal-record"}],
+        "IDENTITY": {
+            "instrumentID": "IRO1TEST0001",
+            "cIsin": "IRO1DIFFERENT",
+            "subSector": {"cSoSecVal": 1234},
+        },
+        "INFO": {
+            "insCode": "123",
+            "lastDate": 0,
+            "qTotTran5JAvg": 0,
+            "cgrValCotTitle": "بازار چهارم بورس",
+        },
+    }, date(2026, 12, 29))
+
+    assert result["_classification_status"] == "market_fourth_no_price_history"
+    assert result["_market_group_field"] == "cgrValCotTitle"
+    assert result["_market_group_title"] == "بازار چهارم بورس"
+    assert result["_a0_a1_missing"] is True
+    assert result["_identity_verified"] is True
+    assert result["_codal_records_observed"] == 1
+    assert "instrument_status" not in result
+
+
+def test_market_fourth_classification_does_not_mark_symbol_completed_or_inactive():
+    manifest = {
+        "completed": ["ins-123"],
+        "inactive": ["ins-123"],
+        "blocked": {"ins-123": ["old blocker"]},
+        "classifications": {},
+    }
+
+    record_manifest_classification(
+        manifest,
+        "ins-123",
+        "market_fourth_no_price_history",
+        {
+            "_identity_verified": True,
+            "_market_group_title": "بازار چهارم بورس",
+        },
+    )
+
+    assert manifest["completed"] == []
+    assert manifest["inactive"] == []
+    assert manifest["blocked"] == {}
+    assert manifest["market_fourth_no_price_history"] == ["ins-123"]
+    assert manifest["classifications"]["ins-123"]["status"] == (
+        "market_fourth_no_price_history"
+    )
+
+
+def test_non_fourth_market_with_missing_chart_history_remains_blocked():
+    candidate = {
+        "symbol": "TEST", "slug": "ins-123", "ins_code": "123",
+        "isin": "IRO1TEST0001", "company_name": "Test", "sector_code": "1234",
+    }
+    with pytest.raises(CaptureError, match="A0 history missing"):
+        derive_row(candidate, {
+            "DAILY": [], "PA": [], "SC": [],
+            "IDENTITY": {
+                "instrumentID": "IRO1TEST0001",
+                "subSector": {"cSoSecVal": 1234},
+            },
+            "INFO": {
+                "insCode": "123",
+                "lastDate": 0,
+                "qTotTran5JAvg": 0,
+                "cgrValCotTitle": "بازار سوم بورس",
+            },
+        }, date(2026, 12, 29))
